@@ -54,6 +54,9 @@ const PHOTO = {
   alt: 'Four slender concrete towers far apart in still water at dusk, each lit at the top, joined by a thin vermilion line on the water.',
 };
 
+/** The social card. The version makes a network drop the card it kept, since the file is cached for a year. */
+const CARD = '/og.jpg?v=2027';
+
 /** Describes the social card image, which is a file and the same in every state. */
 const CARD_ALT = `DAP Bellwether. Regulator updates from four jurisdictions, in one feed. ${TAGLINE} Four concrete towers in still water at dusk, joined by a thin vermilion line. bellwether.dap.solutions`;
 
@@ -223,8 +226,9 @@ const TOKENS = `:root{
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 }`;
 
-/** The DAP lockup for a dark ground, linking home. A supplied kit file, never redrawn. */
-const LOGO = '<a class="logo" href="https://dap.solutions"><img src="/brand/dap-logo-horizontal-carbon.svg" width="200" height="31" alt="DAP, Dartmouth Advisory Partners"></a>';
+/** The DAP lockup of the 2027 brand for a dark ground, linking home. A supplied kit file, never redrawn. Its own folder,
+ *  because an asset is cached for a year at its address: the 2026 file stays at its old one for a page already open. */
+const LOGO = '<a class="logo" href="https://dap.solutions"><img src="/brand/2027/dap-logo-horizontal-carbon.svg" width="200" height="35" alt="DAP, Dartmouth Advisory Partners"></a>';
 
 /**
  * The page a person gets when they paste the connector URL into a browser
@@ -341,7 +345,7 @@ export function renderLanding(origin, pricing = { status: 'off' }) {
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${esc(CANONICAL_URL)}">
-<meta property="og:image" content="${esc(origin)}/og.jpg">
+<meta property="og:image" content="${esc(origin)}${CARD}">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -349,7 +353,7 @@ export function renderLanding(origin, pricing = { status: 'off' }) {
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${description}">
-<meta name="twitter:image" content="${esc(origin)}/og.jpg">
+<meta name="twitter:image" content="${esc(origin)}${CARD}">
 <meta name="twitter:image:alt" content="${esc(CARD_ALT)}">
 
 <link rel="icon" href="/favicon.ico" sizes="any">
