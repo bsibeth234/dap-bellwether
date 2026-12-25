@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Switches on Bellwether's paid tier: free for people, agents pay per call.
+# Switches on Bellwether's paid tier: every data call is priced from the first.
 # Typed by Brendan on his Mac, from the repo root, on main:
 #
 #   bash scripts/switch-on.sh
@@ -14,7 +14,7 @@
 #   4. stores four Worker secrets, the wallet last
 #   5. deploys, which switches the paid tier on
 #   6. checks /health reads "on"
-#   7. checks the paywall from this Mac: 50 free calls, then call 51 asks for one cent
+#   7. checks the paywall from this Mac: the first call asks for one cent
 #
 # Values go to wrangler through a pipe only. They are never printed, written
 # to a file, kept in the shell history or put in this repository.
@@ -142,25 +142,20 @@ say "    PASS  payments: on"
 
 # 7. The paywall, from this Mac.
 say ""
-say "7/7 Checking the paywall from this Mac (51 searches, about a minute)..."
+say "7/7 Checking the paywall from this Mac ..."
 body='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_regulatory_changes","arguments":{"query":"capital","limit":1}}}'
-answered=0
-for _ in $(seq 1 50); do
-  if curl -4 -s "$HOST/mcp" -H 'content-type: application/json' -d "$body" | grep -q '"isError":true'; then :; else answered=$((answered + 1)); fi
-done
-curl -4 -s "$HOST/mcp" -H 'content-type: application/json' -d "$body" >"$work/call51.json"
+curl -4 -s "$HOST/mcp" -H 'content-type: application/json' -d "$body" >"$work/first-call.json"
 verdict="$(node -e '
   const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).result || {};
   const a = (r.structuredContent && r.structuredContent.accepts || [])[0];
   if (r.isError === true && a && a.amount === "10000" && a.network === "eip155:8453") {
-    console.log("PASS  call 51 asks for one cent (10000 atomic USDC) on Base, paid to " + a.payTo);
+    console.log("PASS  the first call asks for one cent (10000 atomic USDC) on Base, paid to " + a.payTo);
   } else {
-    console.log("FAIL  call 51 did not ask for one cent on Base");
+    console.log("FAIL  the first call did not ask for one cent on Base");
     process.exitCode = 1;
-  }' "$work/call51.json")" || { say "    $verdict"; stop "the paywall check failed. Off again: npx wrangler secret delete X402_PAY_TO"; }
-say "    $answered of the first 50 answered free"
+  }' "$work/first-call.json")" || { say "    $verdict"; stop "the paywall check failed. Off again: npx wrangler secret delete X402_PAY_TO"; }
 say "    $verdict"
 
 say ""
-say "Done. Bellwether is free for people, and agents pay one cent a call."
+say "Done. Each data call to Bellwether costs one cent, from the first call."
 say "Off again at any time: npx wrangler secret delete X402_PAY_TO"

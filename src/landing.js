@@ -19,24 +19,22 @@
 import { SOURCES, JURISDICTIONS, enabledSources } from './sources.js';
 
 /** What the service is, in one line, for the title and both card previews.
- *  Positioning set by Brendan Sibeth, 1 November 2026: free for people,
- *  agents pay per call. Said only while the paid tier is on, because the page
- *  says only what the connector does. */
-const TAGLINE = 'Free for people. Agents pay per call.';
+ *  Every data call is paid (Brendan Sibeth, 25 December 2026). Said only while
+ *  the paid tier is on, because the page says only what the connector does. */
+const TAGLINE = 'Agents pay per call. Institutions take a licence.';
+
+/** Whether data calls are priced: any state but off. A wrong setting refuses priced calls, it does not answer them. */
+const isPriced = (pricing) => Boolean(pricing) && pricing.status !== 'off';
 
 /** The meta description, shared by both card previews, so a link preview and
  *  a search result never describe the service differently. */
 function describe(pricing) {
-  return pricing && pricing.status === 'on'
+  return isPriced(pricing)
     ? `Regulatory publications from financial regulators in Canada, the United States, the United Kingdom and the European Union, delivered as an MCP connector. ${TAGLINE}`
-    : 'A free, public MCP connector serving regulatory publications from financial regulators in Canada, the United States, the United Kingdom and the European Union. No account, no key.';
+    : 'A public MCP connector serving regulatory publications from financial regulators in Canada, the United States, the United Kingdom and the European Union. No account, no key.';
 }
 
-function titleFor(pricing) {
-  return pricing && pricing.status === 'on'
-    ? 'DAP Bellwether, a regulatory change feed'
-    : 'DAP Bellwether, a free regulatory change feed';
-}
+const TITLE = 'DAP Bellwether, a regulatory change feed';
 
 /** The product's own line, as on dap.solutions. The count comes from the
  *  registry, so the headline cannot claim a jurisdiction that is not watched. */
@@ -92,15 +90,11 @@ export const PRIVACY = {
   rows: [
     [
       'What is stored',
-      'Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the allowance counts and payment claims described below. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.',
+      'Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the payment claims described below. Nothing is counted per caller. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.',
     ],
     [
       'What is received',
       "Tool calls arrive as search parameters, for example a keyword or jurisdiction. These are used to answer the request and are not stored, logged to durable storage, or associated with any identity. A paid call also carries an x402 payment authorization, a signed USDC transfer from the caller's wallet. It is passed to the payment facilitator and not stored here. A licensed call carries the institution's key, which is checked against a stored hash and not stored itself.",
-    ],
-    [
-      'Allowance counts',
-      'While the paid tier is on, the service counts calls to the three data tools per caller per UTC day, to meter the free allowance. The caller is recorded only as a keyed hash of its network address, bound to the day and never stored with the query. For IPv6 the count is kept for the /64 and for the /48 it sits in. Without the key, which only the service holds, a hash cannot be turned back into an address. Counts are deleted by the first scheduled run after the day ends, normally at 00:00 UTC. The Price section says whether the paid tier is on.',
     ],
     [
       'Payment claims',
@@ -120,11 +114,11 @@ export const PRIVACY = {
     ],
     [
       'Third party sharing',
-      "We do not sell personal information. Regulatory records are free within the daily allowance, then by paid call or licence. This page loads no third party fonts, no advertising and no cross site trackers. The only third party request it makes is the analytics beacon described above. A paid call's payment authorization goes to Coinbase's x402 facilitator, which verifies it and settles the transfer on the Base network, where the transfer is public. The query is never sent to it.",
+      "We do not sell personal information. Regulatory records are answered by paid call or under a licence. This page loads no third party fonts, no advertising and no cross site trackers. The only third party request it makes is the analytics beacon described above. A paid call's payment authorization goes to Coinbase's x402 facilitator, which verifies it and settles the transfer on the Base network, where the transfer is public. The query is never sent to it.",
     ],
     [
       'Retention',
-      "Regulatory records and their revision history are retained indefinitely, because the historical record is the point of the service. Daily totals per tool are retained to report usage. Allowance counts are deleted once their day ends, and payment claims once they expire. Licence records and their daily counts are kept for invoicing and audit. Like everything in the database, a deleted row stays in Cloudflare D1's point-in-time recovery for up to 30 days, where only the service can restore it. Request parameters are not retained.",
+      "Regulatory records and their revision history are retained indefinitely, because the historical record is the point of the service. Daily totals per tool are retained to report usage. Payment claims are deleted once they expire. Licence records and their daily counts are kept for invoicing and audit. Like everything in the database, a deleted row stays in Cloudflare D1's point-in-time recovery for up to 30 days, where only the service can restore it. Request parameters are not retained.",
     ],
     [
       'Infrastructure',
@@ -186,19 +180,19 @@ function coverageMarkup() {
 
 /**
  * The price, from the live settings. While the paid tier is off the page says
- * every call is free, because it is: a price the connector does not charge is
- * a claim it cannot support.
+ * no payment is asked, because none is: a price the connector does not charge
+ * is a claim it cannot support.
  *
- * @param {{ status: string, freeCallsPerDay?: number, price?: string, networkLabel?: string }} pricing
+ * @param {{ status: string, price?: string, networkLabel?: string }} pricing
  */
 function priceMarkup(pricing) {
   const licence = `<p id="licence">Institutions can take a licence instead: one agreement, one invoice, and a key for your agents, with no crypto wallet. Write to <a href="mailto:bsibeth@dap.solutions">bsibeth@dap.solutions</a>.</p>`;
-  if (!pricing || pricing.status !== 'on') {
-    return `<p>Free. Every tool, every call, including the JSON API. The paid tier is off.</p>\n${licence}`;
+  if (!isPriced(pricing)) {
+    return `<p>The paid tier is off, so no tool and no call asks for payment, including the JSON API.</p>\n${licence}`;
   }
-  return `<p>Free for people: ${esc(pricing.freeCallsPerDay)} calls a day from any one address to the three data tools, reset at 00:00 UTC. list_coverage is always free.</p>
-<p>Agents pay per call past that: ${esc(pricing.price)} in USDC on ${esc(pricing.networkLabel)}, with x402 through <a href="${AGENT_PAYMENTS_URL}">DAP Agent Payments</a>. A call that fails is never charged and does not count.</p>
-<p>Agents that call HTTP rather than MCP can use the JSON API at /api, at ${esc(pricing.price)} from the first call. It is described at <a href="/openapi.json">/openapi.json</a>, and in plain text, with the terms and prices, at <a href="/llms.txt">/llms.txt</a>.</p>
+  return `<p>Every call to the three data tools costs ${esc(pricing.price)} in USDC on ${esc(pricing.networkLabel)}, from the first call, paid with x402 through <a href="${AGENT_PAYMENTS_URL}">DAP Agent Payments</a>. A call that fails is never charged.</p>
+<p>list_coverage is not priced: it says what is monitored and how fresh each source is.</p>
+<p>Agents that call HTTP rather than MCP can use the JSON API at /api, at the same price. It is described at <a href="/openapi.json">/openapi.json</a>, and in plain text, with the terms and prices, at <a href="/llms.txt">/llms.txt</a>.</p>
 ${licence}`;
 }
 
@@ -325,10 +319,11 @@ export function renderLanding(origin, pricing = { status: 'off' }) {
   const mcpUrl = `${origin}/mcp`;
   const feedCount = enabledSources().length;
   const jurisdictionCount = new Set(enabledSources().map((s) => s.jurisdiction)).size;
-  const title = esc(titleFor(pricing));
+  const title = esc(TITLE);
   const description = esc(describe(pricing));
-  const on = pricing && pricing.status === 'on';
-  const line = on ? TAGLINE : 'Free. No account, no key.';
+  const on = isPriced(pricing);
+  const line = on ? TAGLINE : 'No account, no key.';
+  const priced = on ? ' The three data tools are priced from the first call: a client that cannot pay with x402 gets the price, not an answer.' : '';
   const srcset = PHOTO.widths.map((w) => `${PHOTO.base}-${w}.webp ${w}w`).join(', ');
 
   return `<!doctype html>
@@ -475,7 +470,7 @@ footer p{margin:0 0 6px;max-width:46rem}
     <ol class="steps">
 ${SETUP_STEPS.map((step) => `      <li>${esc(step)}</li>`).join('\n')}
     </ol>
-    <p class="muted">Nothing to sign in to. Adding a connector does not switch it on by itself, so the last step matters. Free plan users can add one custom connector. On Team and Enterprise plans, an owner adds it for the organization first.</p>
+    <p class="muted">Nothing to sign in to. Adding a connector does not switch it on by itself, so the last step matters. Some Claude plans allow only one custom connector. On Team and Enterprise plans, an owner adds it for the organization first.${priced}</p>
   </div>
 </div></section>
 

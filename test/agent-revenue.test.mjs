@@ -3,8 +3,8 @@
  *
  * Spec, from Brendan's brief of 4 November 2026, written before these tests and before the code:
  *   1. Every MCP tool description opens with "Use when", then the job, then the price, in under 300
- *      characters and with no dash. The three data tools are free for 50 calls per caller each UTC day,
- *      then $0.01 USDC on Base per call via x402; list_coverage is always free. One module holds the lines
+ *      characters and with no dash. The three data tools cost $0.01 USDC on Base per call via x402,
+ *      from the first call; list_coverage is not priced. One module holds the lines
  *      (src/descriptions.js); the tool list, the price list and the OpenAPI file read it. Detail cut from a
  *      description lives in the input schema.
  *   2. The 402 of each priced API endpoint describes it with a Use when line that says
@@ -42,7 +42,7 @@ import worker from '../src/index.js';
 import { handleApi, parseParams } from '../src/api.js';
 import { handleMcp } from '../src/payments.js';
 import { TOOLS } from '../src/tools.js';
-import { API_ENDPOINTS, DEFAULT_FREE_CALLS_PER_DAY, METERED_TOOLS } from '../src/pricing.js';
+import { API_ENDPOINTS, METERED_TOOLS } from '../src/pricing.js';
 import { describe as describeTool, describeApi } from '../src/descriptions.js';
 import { OUTCOMES, payerHash, writeAgentCall } from '../src/agent-events.js';
 import { openApiDocument } from '../src/openapi.js';
@@ -60,7 +60,7 @@ const PAY_TO = '0x' + '7a'.repeat(20);
 // Mixed case, as a checksummed wallet is written: the hash must not depend on it.
 const PAYER = '0x' + 'Ab12'.repeat(10);
 const ALLOWANCE_KEY = 'k'.repeat(64);
-const MCP_PRICE = 'Free for 50 calls per caller each UTC day, then $0.01 USDC on Base per call via x402.';
+const MCP_PRICE = '$0.01 USDC on Base per call via x402. A call that fails is never charged.';
 const API_PRICE = '$0.01 USDC on Base per call via x402';
 const DASH = /[\u2010-\u2015-]/;
 const ANALYTICS_SENTENCE =
@@ -92,7 +92,6 @@ function paidSettings(db, extra = {}) {
     X402_PAY_TO: PAY_TO,
     X402_NETWORKS: 'eip155:84532',
     ALLOWANCE_KEY,
-    FREE_CALLS_PER_DAY: '2',
     AGENT_CALLS: analytics(),
     ...extra,
   };
@@ -203,15 +202,13 @@ test('every tool description opens with Use when, then the job, then the price, 
     assert.doesNotMatch(text, DASH, `${tool.name} has no dash`);
     assert.ok(text.split(/(?<=\.) /).length >= 3, `${tool.name}: when, then the job, then the price`);
     if (METERED_TOOLS.includes(tool.name)) assert.ok(text.endsWith(` ${MCP_PRICE}`), `${tool.name} ends with its price`);
-    else assert.ok(text.endsWith(' Always free.'), `${tool.name} says it is always free`);
+    else assert.ok(text.endsWith(' Not priced.'), `${tool.name} says it is not priced`);
   }
 });
 
-test('the allowance a description names is the one the service applies', () => {
-  const toml = readFileSync(join(root, 'wrangler.toml'), 'utf8');
-  const setting = Number(/^FREE_CALLS_PER_DAY = "(\d+)"$/m.exec(toml)[1]);
-  assert.equal(setting, DEFAULT_FREE_CALLS_PER_DAY);
-  for (const name of METERED_TOOLS) assert.ok(describeTool(name).includes(`Free for ${setting} calls per caller each UTC day`), name);
+test('no setting and no description names an allowance', () => {
+  assert.doesNotMatch(readFileSync(join(root, 'wrangler.toml'), 'utf8'), /FREE_CALLS/);
+  for (const tool of TOOLS) assert.doesNotMatch(describeTool(tool.name), /\bfree\b|allowance|each UTC day/i, tool.name);
 });
 
 test('the detail cut from a description is in the input schema, field by field', () => {
@@ -296,8 +293,8 @@ test('every priced API route carries a Bazaar listing whose example its own sche
 
 test('every metered MCP tool carries a Bazaar listing with example arguments its input schema accepts, and an example answer', async () => {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
-  // No allowance, so the first call to each tool is priced, as the Bazaar's probe is.
-  const env = paidSettings(await seededDb(), { FREE_CALLS_PER_DAY: '0' });
+  // The first call to each tool is priced, which is what the Bazaar's probe reads.
+  const env = paidSettings(await seededDb());
   for (const name of METERED_TOOLS) {
     const tool = TOOLS.find((t) => t.name === name);
     const example = EXAMPLES.tools[name];
@@ -319,7 +316,7 @@ test('every metered MCP tool carries a Bazaar listing with example arguments its
     assert.equal(ajv.validate(bazaar.schema, broken), false, `${name} refuses an argument the tool does not take`);
   }
   const coverage = await mcp(env, 'list_coverage', {});
-  assert.equal(coverage.json.result.isError, undefined, 'list_coverage stays free');
+  assert.equal(coverage.json.result.isError, undefined, 'list_coverage is not priced');
 });
 
 test('every example is the code\'s own answer to its own call, cut to its first record, under 4000 characters', async () => {
@@ -379,7 +376,7 @@ test('the examples file says where the examples came from and when, and that not
 });
 
 test('a listing is the same whatever the caller asked, so it carries nothing of theirs', async () => {
-  const env = paidSettings(await seededDb(), { FREE_CALLS_PER_DAY: '0' });
+  const env = paidSettings(await seededDb());
   const marker = 'zebracrossing';
   const listing = async (path) => decodeHeader((await get(env, path)).response.headers.get('PAYMENT-REQUIRED')).extensions;
   const plain = await listing('/api/search?query=capital&limit=5');
@@ -426,7 +423,7 @@ test('one data point per answered API call: challenged, paid, refused, licensed,
   for (const point of env.AGENT_CALLS.points) assert.deepEqual(point.indexes, ['bellwether']);
 });
 
-test('one data point per answered tools/call: free within the allowance, challenged past it, paid, refused, licensed', async () => {
+test('one data point per answered tools/call: challenged, paid, refused, licensed, and free where nothing is priced', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
   await mcp(env, 'search_regulatory_changes', { query: 'capital' });
@@ -444,10 +441,10 @@ test('one data point per answered tools/call: free within the allowance, challen
   await mcp({ DB: db, AGENT_CALLS: env.AGENT_CALLS }, 'search_regulatory_changes', { query: 'capital' });
   await mcp({ DB: db, AGENT_CALLS: env.AGENT_CALLS }, 'get_regulatory_change', { id: 'missing' });
   assert.deepEqual(rows(env.AGENT_CALLS), [
-    ['bellwether', 'search_regulatory_changes', 'free', '', '', 'mcp', 0, 200, 1],
+    ['bellwether', 'search_regulatory_changes', 'challenged', '', '', 'mcp', 0, 200, 1],
     ['bellwether', 'list_coverage', 'free', '', '', 'mcp', 0, 200, 1],
-    ['bellwether', 'get_regulatory_change', 'refused', '', '', 'mcp', 0, 200, 1],
-    ['bellwether', 'recent_regulatory_changes', 'free', '', '', 'mcp', 0, 200, 1],
+    ['bellwether', 'get_regulatory_change', 'challenged', '', '', 'mcp', 0, 200, 1],
+    ['bellwether', 'recent_regulatory_changes', 'challenged', '', '', 'mcp', 0, 200, 1],
     ['bellwether', 'search_regulatory_changes', 'challenged', '', '', 'mcp', 0, 200, 1],
     ['bellwether', 'search_regulatory_changes', 'paid', hashOf(PAYER), 'eip155:84532', 'mcp', 10000, 200, 1],
     ['bellwether', 'get_regulatory_change', 'challenged', '', '', 'mcp', 0, 200, 1],
@@ -459,7 +456,7 @@ test('one data point per answered tools/call: free within the allowance, challen
   ]);
 });
 
-test('a free batch writes one data point per answered call in it', async () => {
+test('an unpriced batch writes one data point per answered call in it', async () => {
   const db = await seededDb();
   const env = { DB: db, AGENT_CALLS: analytics() };
   const ctx = context();
@@ -491,7 +488,7 @@ test('fuzz: no data point ever holds a wallet address, a query or a licence key'
   const pick = (xs) => xs[Math.floor(rand() * xs.length)];
   const hex = (n) => Array.from({ length: n }, () => '0123456789abcdef'[Math.floor(rand() * 16)]).join('');
   const db = await seededDb();
-  const env = paidSettings(db, { FREE_CALLS_PER_DAY: '1' });
+  const env = paidSettings(db);
   const licence = await issue(db);
   const secrets = [licence.key, licence.id, licence.keyHash];
   const wallets = [];
@@ -581,9 +578,8 @@ test('without the binding nothing is written and nothing fails, and a write that
     assert.equal(free.json.count, 1);
     const tool = await mcp({ DB: db, AGENT_CALLS }, 'search_regulatory_changes', { query: 'capital' });
     assert.match(tool.json.result.content[0].text, /capital adequacy/);
-    const metered = await mcp(env, 'search_regulatory_changes', { query: 'capital' }, { ip: `192.0.2.${200 + i}` });
-    assert.match(metered.json.result.content[0].text, /capital adequacy/);
-    const challenge = (await mcp(paidSettings(db, { AGENT_CALLS, FREE_CALLS_PER_DAY: '0' }), 'search_regulatory_changes', { query: 'capital' })).json.result;
+    const challenge = (await mcp(env, 'search_regulatory_changes', { query: 'capital' })).json.result;
+    assert.equal(challenge.isError, true);
     const bought = await mcp(env, 'search_regulatory_changes', { query: 'capital' }, { payment: mcpPayment(challenge, { nonce: `6${i}` }) });
     assert.match(bought.json.result.content[0].text, /capital adequacy/);
     assert.equal(bought.json.result._meta['x402/payment-response'].success, true);

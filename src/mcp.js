@@ -30,8 +30,8 @@ const INSTRUCTIONS = [
   'Use of this service is under the DAP API terms at https://dap.solutions/terms/api/. Calling a tool, sending a payment or using a licence key accepts them.',
 ].join(' ');
 
-/** The instructions, plus the price while the paid tier is on, so an agent
- *  learns the allowance before it meets it rather than from a refusal. */
+/** The instructions, plus the price unless the paid tier is off, so an agent
+ *  learns the price before it meets it rather than from a refusal. */
 function instructionsFor(env) {
   const pricing = pricingInstructions(pricingFor(env));
   return pricing ? `${INSTRUCTIONS} ${pricing}` : INSTRUCTIONS;

@@ -10,13 +10,10 @@ import { SOURCE, FEED } from './fixtures/test-regulator.mjs';
 import worker from '../src/index.js';
 import {
   handleMcp,
-  callerAddress,
-  callerHash,
-  callerScopes,
   classify,
   purgeAllowanceCounts,
-  utcDay,
   MAX_BODY_BYTES,
+  utcDay,
 } from '../src/payments.js';
 import { pricingFor, METERED_TOOLS } from '../src/pricing.js';
 import { PRIVACY } from '../src/landing.js';
@@ -26,8 +23,7 @@ import { runIngest } from '../src/ingest.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 
-// 2026-11-01T15:00:00Z. Fixed, so the day, the reset time and the payment
-// window are all known.
+// 2026-11-01T15:00:00Z. Fixed, so the day and the payment window are known.
 const NOW = Date.UTC(2026, 10, 1, 15, 0, 0);
 const PAY_TO = '0x' + '7a'.repeat(20);
 const ALLOWANCE_KEY = 'k'.repeat(64);
@@ -51,7 +47,6 @@ function paidSettings(db, extra = {}) {
     X402_PAY_TO: PAY_TO,
     X402_NETWORKS: 'eip155:84532',
     ALLOWANCE_KEY,
-    FREE_CALLS_PER_DAY: '2',
     ...extra,
   };
 }
@@ -185,7 +180,7 @@ const visible = (value) =>
 
 // ---------------------------------------------------------------- off
 
-test('with the paid tier off, every call is free and nothing is counted per caller', async () => {
+test('with the paid tier off, no call asks for payment and nothing is counted per caller', async () => {
   const db = await seededDb();
   const env = { DB: db };
   for (let i = 0; i < 5; i += 1) {
@@ -193,12 +188,12 @@ test('with the paid tier off, every call is free and nothing is counted per call
     assert.equal(json.result.isError, undefined);
     assert.match(json.result.content[0].text, /capital adequacy/);
   }
-  assert.deepEqual(await allowanceRows(db), [], 'no per caller count while the tier is off');
+  assert.deepEqual(await allowanceRows(db), []);
   assert.deepEqual(await usage(db), ['search_regulatory_changes unmetered 5']);
   assert.equal(pricingFor(env).status, 'off');
 });
 
-test('with the paid tier off, the instructions, /health and the page all say free', async () => {
+test('with the paid tier off, the instructions, /health and the page name no price', async () => {
   const db = await seededDb();
   const env = { DB: db };
 
@@ -209,8 +204,8 @@ test('with the paid tier off, the instructions, /health and the page all say fre
   assert.deepEqual(health.payments, { status: 'off' });
 
   const page = await (await worker.fetch(new Request('https://bellwether.dap.solutions/'), env, {})).text();
-  assert.match(page, /<h2 id="price-title">Price<\/h2>[\s\S]*?<p>Free\. Every tool, every call, including the JSON API\. The paid tier is off\.<\/p>/);
-  assert.doesNotMatch(page, /calls a day to the three data tools/);
+  assert.match(page, /<h2 id="price-title">Price<\/h2>[\s\S]*?<p>The paid tier is off, so no tool and no call asks for payment, including the JSON API\.<\/p>/);
+  assert.doesNotMatch(page, /costs \$0\.01/);
   assert.doesNotMatch(page, /<p class="one-line">[^<]*Agents pay per call/, 'no price claim while the tier is off');
 });
 
@@ -224,7 +219,7 @@ test('a usage count that fails never touches the answer', async () => {
 
 // ---------------------------------------------------------------- misconfigured
 
-test('a paid tier with a missing setting stays off, says why, and answers free', async () => {
+test('a wrong payment setting refuses every priced call, says why, and never answers one unpaid', async () => {
   const db = await seededDb();
   for (const [missing, pattern] of [
     ['ALLOWANCE_KEY', /ALLOWANCE_KEY/],
@@ -235,38 +230,70 @@ test('a paid tier with a missing setting stays off, says why, and answers free',
     assert.equal(state.status, 'misconfigured');
     assert.match(state.reason, pattern);
 
-    for (let i = 0; i < 4; i += 1) {
-      const { json } = await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
-      assert.equal(json.result.isError, undefined, 'a bad setting must never cost a light user an answer');
+    for (const name of METERED_TOOLS) {
+      for (const meta of [undefined, { 'x402/payment': { x402Version: 2 } }]) {
+        const { response, json } = await send(env, toolCall(name, name === 'get_regulatory_change' ? { id: 'missing' } : { query: 'capital' }, meta));
+        assert.equal(response.status, 503, name);
+        assert.equal(json.error.code, -32603);
+        assert.match(json.error.message, /Nothing was charged/);
+        assert.ok(!JSON.stringify(json).includes('capital adequacy'), 'no answer without a way to pay');
+      }
     }
+    const batch = await send(env, [toolCall('search_regulatory_changes', { query: 'capital' })]);
+    assert.equal(batch.response.status, 400, 'a batch is no way round it');
+    const odd = await send(env, { jsonrpc: '2.0', id: 7, method: 'Tools/Call', params: { name: 'search_regulatory_changes', arguments: { query: 'capital' } } });
+    assert.equal(odd.response.status, 400);
+    const coverage = await send(env, toolCall('list_coverage'));
+    assert.equal(coverage.json.result.isError, undefined, 'list_coverage still answers');
+
     const health = await (await worker.fetch(new Request('https://bellwether.dap.solutions/health'), env, {})).json();
     assert.equal(health.payments.status, 'misconfigured');
+    assert.match(health.payments.reason, pattern);
     assert.ok(!JSON.stringify(health).includes(PAY_TO), '/health must not show the wallet');
+    const page = await (await worker.fetch(new Request('https://bellwether.dap.solutions/'), env, {})).text();
+    assert.match(page, /costs \$0\.01 in USDC on/, 'the page still states the price of a call it refuses');
+    assert.doesNotMatch(page, /The paid tier is off/);
   }
-  assert.deepEqual(await allowanceRows(db), []);
 });
 
-test('a free allowance that is not a whole number is a bad setting', async () => {
-  const state = pricingFor(paidSettings(null, { FREE_CALLS_PER_DAY: 'fifty' }));
-  assert.equal(state.status, 'misconfigured');
-  assert.match(state.reason, /FREE_CALLS_PER_DAY/);
+test('a setting left over from the old daily allowance changes nothing: the first call asks for payment', async () => {
+  for (const left of ['50', '0', 'fifty', '999999']) {
+    const db = await seededDb();
+    const env = paidSettings(db, { FREE_CALLS_PER_DAY: left });
+    assert.equal(pricingFor(env).status, 'on');
+    const { json } = await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
+    assert.equal(json.result.isError, true, `FREE_CALLS_PER_DAY ${left}`);
+    assert.equal(json.result.structuredContent.accepts[0].amount, '10000');
+    assert.ok(!visible(json).includes('capital adequacy'));
+  }
 });
 
 // ---------------------------------------------------------------- on
 
-test('the allowance is free, then a metered call answers with the price', async () => {
+test('the first call to every data tool asks for payment, whoever makes it, and holds no answer', async () => {
+  for (const name of METERED_TOOLS) {
+    const args = name === 'get_regulatory_change' ? { id: 'missing' } : name === 'recent_regulatory_changes' ? { days: 365 } : { query: 'capital' };
+    for (const ip of ['203.0.113.7', '2001:db8:1:2::1']) {
+      const db = await seededDb(); // a fresh database, so this is the first call the service has ever had
+      const { response, json } = await send(paidSettings(db), toolCall(name, args), { ip });
+      assert.equal(response.status, 200, 'a payment required result is a JSON-RPC result, not an HTTP error');
+      assert.equal(json.result.isError, true, `${name} from ${ip}`);
+      assert.equal(json.result.structuredContent.accepts[0].amount, '10000');
+      assert.ok(!visible(json).includes('capital adequacy') && !visible(json).includes('No record with id'), 'nothing of the answer');
+      assert.deepEqual(await usage(db), [`${name} challenged 1`]);
+    }
+  }
+});
+
+test('an unpaid call answers with the price, on the first call as on the last', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
+  const answers = [];
+  for (let i = 0; i < 3; i += 1) answers.push((await send(env, { ...toolCall('search_regulatory_changes', { query: 'capital' }), id: 1 })).json);
+  assert.deepEqual(answers[1], answers[0]);
+  assert.deepEqual(answers[2], answers[0]);
 
-  for (let i = 0; i < 2; i += 1) {
-    const { json } = await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
-    assert.equal(json.result.isError, undefined, `call ${i + 1} is within the allowance`);
-    assert.match(json.result.content[0].text, /capital adequacy/);
-  }
-
-  const { response, json } = await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
-  assert.equal(response.status, 200, 'a payment required result is a JSON-RPC result, not an HTTP error');
-  assert.equal(json.result.isError, true);
+  const [json] = answers;
   const required = json.result.structuredContent;
   assert.equal(required.x402Version, 2);
   assert.equal(required.accepts.length, 1);
@@ -275,33 +302,30 @@ test('the allowance is free, then a metered call answers with the price', async 
   assert.equal(required.accepts[0].payTo.toLowerCase(), PAY_TO);
   assert.equal(required.resource.serviceName, 'DAP Bellwether');
   assert.deepEqual(JSON.parse(json.result.content[0].text), required, 'the x402 body comes first and whole');
-  assert.match(json.result.content[1].text, /free allowance of 2 calls a day/);
-  assert.match(json.result.content[1].text, /\$0\.01 in USDC on Base Sepolia/);
-  assert.match(json.result.content[1].text, /resets at 2026-11-02T00:00:00\.000Z/);
+  assert.match(json.result.content[1].text, /\$0\.01 in USDC on Base Sepolia, from the first call/);
+  assert.match(json.result.content[1].text, /DAP licence key/);
+  assert.doesNotMatch(json.result.content[1].text, /allowance|\bfree\b|resets/i);
   assert.doesNotMatch(json.result.content[1].text, /[\u2013\u2014]/);
-
-  assert.deepEqual(await usage(db), [
-    'search_regulatory_changes allowance 2',
-    'search_regulatory_changes challenged 1',
-  ]);
+  assert.deepEqual(await usage(db), ['search_regulatory_changes challenged 3']);
 });
 
-test('every metered tool draws on one allowance, and list_coverage is never counted', async () => {
+test('nothing is counted per caller, and no network address is written', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
+  await send(env, toolCall('search_regulatory_changes', { query: 'capital' }), { ip: '192.0.2.44' });
+  await send(env, toolCall('list_coverage'), { ip: '192.0.2.44' });
+  assert.deepEqual(await allowanceRows(db), []);
+  const dump = JSON.stringify((await db.prepare('SELECT * FROM tool_usage_daily').all()).results);
+  assert.ok(!dump.includes('192.0.2.44') && !dump.includes('capital'), 'usage holds no caller and no query');
+});
 
+test('the three data tools are priced, and list_coverage is not', async () => {
+  const db = await seededDb();
+  const env = paidSettings(db);
   for (let i = 0; i < 5; i += 1) {
     const { json } = await send(env, toolCall('list_coverage'));
     assert.equal(json.result.isError, undefined);
   }
-  assert.deepEqual(await allowanceRows(db), [], 'list_coverage is not counted per caller');
-
-  await send(env, toolCall('recent_regulatory_changes'));
-  const found = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
-  const id = /id: (\S+)/.exec(found.result.content[0].text)[1];
-  const { json } = await send(env, toolCall('get_regulatory_change', { id }));
-  assert.equal(json.result.isError, true, 'the third metered call of any kind is past the allowance');
-  assert.equal(json.result.structuredContent.x402Version, 2);
   assert.deepEqual(METERED_TOOLS.slice().sort(), [
     'get_regulatory_change',
     'recent_regulatory_changes',
@@ -309,7 +333,7 @@ test('every metered tool draws on one allowance, and list_coverage is never coun
   ]);
 });
 
-test('protocol messages stay free and uncounted while the tier is on', async () => {
+test('protocol messages are never priced while the tier is on', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
   for (const method of ['initialize', 'tools/list', 'ping']) {
@@ -321,59 +345,20 @@ test('protocol messages stay free and uncounted while the tier is on', async () 
   assert.deepEqual(await allowanceRows(db), []);
 });
 
-test('the instructions tell an agent the allowance and the price before it meets them', async () => {
+test('the instructions tell an agent the price before it meets it', async () => {
   const db = await seededDb();
   const { json } = await send(paidSettings(db), { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   const text = json.result.instructions;
   assert.match(text, /not legal or compliance advice/);
-  assert.match(text, /search_regulatory_changes, recent_regulatory_changes and get_regulatory_change are free for 2 calls per caller each UTC day/);
-  assert.match(text, /\$0\.01 in USDC on Base Sepolia, paid per call with x402/);
-  assert.match(text, /list_coverage is always free/);
+  assert.match(text, /search_regulatory_changes, recent_regulatory_changes and get_regulatory_change cost \$0\.01 a call in USDC on Base Sepolia from the first call, paid with x402/);
+  assert.match(text, /list_coverage is not priced/);
+  assert.doesNotMatch(text, /allowance|\bfree\b/i);
   assert.doesNotMatch(text, /[\u2013\u2014]/);
-});
-
-test('each address has its own allowance, and an IPv6 /64 is one address', async () => {
-  const db = await seededDb();
-  const env = paidSettings(db);
-  const search = () => toolCall('search_regulatory_changes', { query: 'capital' });
-
-  for (let i = 0; i < 2; i += 1) await send(env, search(), { ip: '198.51.100.1' });
-  assert.equal((await send(env, search(), { ip: '198.51.100.1' })).json.result.isError, true);
-  assert.equal((await send(env, search(), { ip: '198.51.100.2' })).json.result.isError, undefined, 'another address is untouched');
-
-  await send(env, search(), { ip: '2001:db8:1:2::1' });
-  await send(env, search(), { ip: '2001:db8:1:2:aaaa:bbbb:cccc:dddd' });
-  const sameSlash64 = await send(env, search(), { ip: '2001:0db8:0001:0002:ffff::9' });
-  assert.equal(sameSlash64.json.result.isError, true, 'hosts in one /64 share an allowance');
-  const otherSlash64 = await send(env, search(), { ip: '2001:db8:1:3::1' });
-  assert.equal(otherSlash64.json.result.isError, undefined);
-});
-
-test('the stored caller is a keyed hash bound to the day, never the address', async () => {
-  const db = await seededDb();
-  const env = paidSettings(db);
-  await send(env, toolCall('search_regulatory_changes', { query: 'capital' }), { ip: '192.0.2.44' });
-
-  const rows = await allowanceRows(db);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].day, '2026-11-01');
-  assert.match(rows[0].caller, /^[0-9a-f]{32}$/);
-  assert.ok(!rows[0].caller.includes('192'), 'the address is never written');
-  const dump = JSON.stringify((await db.prepare('SELECT * FROM tool_usage_daily').all()).results);
-  assert.ok(!dump.includes('192.0.2.44') && !dump.includes('capital'), 'usage holds no caller and no query');
-
-  const today = await callerHash(ALLOWANCE_KEY, '2026-11-01', '192.0.2.44');
-  const tomorrow = await callerHash(ALLOWANCE_KEY, '2026-11-02', '192.0.2.44');
-  const otherKey = await callerHash('x'.repeat(64), '2026-11-01', '192.0.2.44');
-  assert.equal(rows[0].caller, today);
-  assert.notEqual(today, tomorrow, 'two days of one caller do not link');
-  assert.notEqual(today, otherKey, 'without the key the hash cannot be recomputed');
 });
 
 test('a paid call is verified, answered, settled, then released with the receipt', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
 
   const facilitator = fakeFacilitator();
@@ -395,7 +380,6 @@ test('a paid call is verified, answered, settled, then released with the receipt
   assert.equal(facilitator.seen.settle[0].requirements.amount, '10000');
 
   assert.deepEqual(await usage(db), [
-    'search_regulatory_changes allowance 2',
     'search_regulatory_changes challenged 1',
     'search_regulatory_changes paid 1',
   ]);
@@ -404,7 +388,6 @@ test('a paid call is verified, answered, settled, then released with the receipt
 test('a paid call that fails is not charged', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('get_regulatory_change', { id: 'missing' }))).json;
 
   const facilitator = fakeFacilitator();
@@ -422,7 +405,6 @@ test('a paid call that fails is not charged', async () => {
 test('a payment the facilitator refuses gets the price again, and the tool never runs', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
 
   const facilitator = fakeFacilitator({ valid: false });
@@ -440,7 +422,6 @@ test('a payment the facilitator refuses gets the price again, and the tool never
 test('a settlement that fails releases no answer', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
 
   const { json } = await send(
@@ -469,10 +450,9 @@ test('a metered call inside a batch is refused while the tier is on; other batch
   assert.deepEqual(await allowanceRows(db), []);
 });
 
-test('a tool call a lenient reader might still run is refused, not answered free', async () => {
+test('a tool call a lenient reader might still run is refused, not answered unpaid', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
 
   const odd = await send(env, {
     jsonrpc: '2.0',
@@ -484,15 +464,7 @@ test('a tool call a lenient reader might still run is refused, not answered free
   assert.ok(!visible(odd.json).includes('capital adequacy'));
 
   const folded = await send(env, toolCall('SEARCH_regulatory_changes', { query: 'capital' }));
-  assert.ok(!visible(folded.json).includes('capital adequacy'), 'a case variant is metered too');
-});
-
-test('a count that cannot be kept answers free rather than refusing', async () => {
-  const db = await seededDb();
-  db.db.exec('DROP TABLE allowance_counts');
-  const { json } = await send(paidSettings(db), toolCall('search_regulatory_changes', { query: 'capital' }));
-  assert.equal(json.result.isError, undefined);
-  assert.match(json.result.content[0].text, /capital adequacy/);
+  assert.ok(!visible(folded.json).includes('capital adequacy'), 'a case variant is priced too');
 });
 
 test('an oversized body is refused before it is read in full', async () => {
@@ -503,7 +475,7 @@ test('an oversized body is refused before it is read in full', async () => {
   assert.equal(json.error.code, -32600);
 });
 
-test('a refused origin is refused before anything is counted', async () => {
+test('a refused origin is refused before anything runs', async () => {
   const db = await seededDb();
   const response = await handleMcp(
     request(toolCall('search_regulatory_changes', { query: 'capital' }), { origin: 'https://evil.example' }),
@@ -521,18 +493,18 @@ test('/health and the page state the price while the tier is on, and nothing sec
 
   const health = await (await worker.fetch(new Request('https://bellwether.dap.solutions/health'), env, {})).json();
   assert.equal(health.payments.status, 'on');
-  assert.equal(health.payments.freeCallsPerDay, 2);
+  assert.equal(health.payments.pricedFrom, 'the first call');
+  assert.equal('freeCallsPerDay' in health.payments, false);
   assert.equal(health.payments.price, '$0.01');
   assert.equal(health.payments.network, 'eip155:84532');
   const text = JSON.stringify(health);
   assert.ok(!text.includes(PAY_TO) && !text.includes(ALLOWANCE_KEY), '/health shows no wallet and no key');
 
   const page = await (await worker.fetch(new Request('https://bellwether.dap.solutions/'), env, {})).text();
-  assert.match(page, /Free for people: 2 calls a day from any one address to the three data tools/);
-  assert.match(page, /Agents pay per call past that: \$0\.01 in USDC on Base Sepolia/);
+  assert.match(page, /Every call to the three data tools costs \$0\.01 in USDC on Base Sepolia, from the first call/);
+  assert.match(page, /a client that cannot pay with x402 gets the price, not an answer/);
   assert.match(page, /<title>DAP Bellwether, a regulatory change feed<\/title>/);
-  assert.match(page, /<p class="one-line">Free for people\. Agents pay per call\.<\/p>/);
-  assert.doesNotMatch(page, /a free regulatory change feed/i, 'no free claim while agents pay');
+  assert.match(page, /<p class="one-line">Agents pay per call\. Institutions take a licence\.<\/p>/);
   assert.ok(page.includes('<a href="https://dap.solutions/solutions/systems/agent-payments/">DAP Agent Payments</a>'));
   assert.ok(!page.includes(PAY_TO));
 });
@@ -551,53 +523,18 @@ test('a body no reader agrees on is a parse error, never an answer', async () =>
   }
 });
 
-test('every /64 in one IPv6 /48 shares a ceiling of ten allowances', async () => {
+test('a notification is not priced, because it gets no answer', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  const search = () => toolCall('search_regulatory_changes', { query: 'capital' });
-  const answered = [];
-  for (let block = 0; block < 21; block += 1) {
-    const { json } = await send(env, search(), { ip: `2001:db8:ab:${block.toString(16)}::1` });
-    answered.push(json.result.isError === undefined);
-  }
-  assert.deepEqual(answered.slice(0, 20), Array(20).fill(true), 'twenty /64s each get a first call free');
-  assert.equal(answered[20], false, 'the /48 ceiling is ten allowances of two');
-  const elsewhere = await send(env, search(), { ip: '2001:db8:ac:0::1' });
-  assert.equal(elsewhere.json.result.isError, undefined, 'another /48 is untouched');
-});
-
-test('callerScopes holds IPv4 to the address and IPv6 to its /64 and its /48', () => {
-  const at = (ip) => callerScopes(new Request('https://x.test/', { headers: { 'CF-Connecting-IP': ip } }), 50);
-  assert.deepEqual(at('203.0.113.9'), [{ address: '203.0.113.9', limit: 50 }]);
-  assert.deepEqual(at('2001:db8:1:2::9'), [
-    { address: '2001:0db8:0001:0002::/64', limit: 50 },
-    { address: '2001:0db8:0001::/48', limit: 500 },
-  ]);
-});
-
-test('a call that fails, or a notification, does not use up the allowance', async () => {
-  const db = await seededDb();
-  const env = paidSettings(db);
-  for (let i = 0; i < 3; i += 1) {
-    const { json } = await send(env, toolCall('get_regulatory_change', { id: 'missing' }));
-    assert.equal(json.result.isError, true);
-    assert.match(json.result.content[0].text, /No record with id missing/, 'answered, not priced');
-  }
-  const note = await send(env, { jsonrpc: '2.0', method: 'tools/call', params: { name: 'search_regulatory_changes', arguments: {} } });
+  const note = await send(env, { jsonrpc: '2.0', method: 'tools/call', params: { name: 'search_regulatory_changes', arguments: { query: 'capital' } } });
   assert.equal(note.response.status, 202);
-  for (let i = 0; i < 2; i += 1) {
-    const { json } = await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
-    assert.equal(json.result.isError, undefined, 'the allowance is still whole');
-  }
-  const { json } = await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
-  assert.equal(json.result.isError, true);
-  assert.ok((await usage(db)).includes('get_regulatory_change not_charged 3'));
+  assert.equal(note.json, null);
+  assert.deepEqual(await usage(db), []);
 });
 
 test('a transfer reported sent but not yet confirmed releases the answer', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
 
   const { json } = await send(
@@ -616,7 +553,6 @@ test('one payment buys one answer, across Worker instances', async () => {
   // claim is held in D1, so the second presentation is refused.
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
   const payment = paymentFor(challenge, { nonce: '77' });
 
@@ -639,7 +575,6 @@ test('one payment buys one answer, across Worker instances', async () => {
 test('a payment whose claim cannot be kept is refused, and nothing runs', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
   db.db.exec('DROP TABLE payment_claims');
 
@@ -657,7 +592,7 @@ test('a payment whose claim cannot be kept is refused, and nothing runs', async 
 
 test('/health reports degraded when the tier is on before its tables exist', async () => {
   const db = await seededDb();
-  db.db.exec('DROP TABLE allowance_counts');
+  db.db.exec('DROP TABLE payment_claims');
   const health = await (await worker.fetch(new Request('https://bellwether.dap.solutions/health'), paidSettings(db), {})).json();
   assert.equal(health.payments.status, 'degraded');
   assert.match(health.payments.reason, /db:migrate/);
@@ -670,21 +605,9 @@ test('with the tier off, a large body is answered as before', async () => {
   assert.equal(response.status, 200);
 });
 
-test('a caller asked to pay gives its count back, so it cannot lock out its /48', async () => {
-  const db = await seededDb();
-  const env = paidSettings(db);
-  const search = () => toolCall('search_regulatory_changes', { query: 'capital' });
-  for (let i = 0; i < 25; i += 1) await send(env, search(), { ip: '2001:db8:99:1::5' });
-  const neighbour = await send(env, search(), { ip: '2001:db8:99:2::7' });
-  assert.equal(neighbour.json.result.isError, undefined, 'a neighbouring /64 still has its allowance');
-  const { results } = await db.prepare('SELECT calls FROM allowance_counts ORDER BY calls DESC').all();
-  assert.deepEqual(results.map((r) => r.calls), [3, 2, 1], 'only answered calls are counted');
-});
-
 test('a payment that stays valid longer than an hour is refused before anything runs', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
   const payment = paymentFor(challenge, { nonce: '99' });
   payment['x402/payment'].payload.authorization.validBefore = String(Math.floor(NOW / 1000) + 10 * 86400);
@@ -701,7 +624,6 @@ test('a payment that stays valid longer than an hour is refused before anything 
 test('a claim is a keyed hash, which cannot be matched to the transfer without the key', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
   const payment = paymentFor(challenge, { nonce: 'aa' });
   await send(env, toolCall('search_regulatory_changes', { query: 'capital' }, payment));
@@ -721,7 +643,6 @@ test('a claim that cannot be released leaves the gate its own answer', async () 
   // get the gate's advice to resend the same payment, not a different error.
   const db = await seededDb();
   const env = paidSettings(db);
-  for (let i = 0; i < 2; i += 1) await send(env, toolCall('search_regulatory_changes', { query: 'capital' }));
   const challenge = (await send(env, toolCall('search_regulatory_changes', { query: 'capital' }))).json;
 
   const { FacilitatorError } = await import('../src/x402/facilitator.ts');
@@ -742,18 +663,13 @@ test('a claim that cannot be released leaves the gate its own answer', async () 
 
 // ---------------------------------------------------------------- housekeeping
 
-test('the cron deletes counts from days that have ended, and only those', async () => {
+test('the scheduled run deletes every row the old daily allowance left, whatever its day', async () => {
   const db = new TestD1();
-  for (const [day, caller] of [
-    ['2026-10-30', 'a'],
-    ['2026-10-31', 'b'],
-    ['2026-11-01', 'c'],
-  ]) {
+  for (const [day, caller] of [['2026-10-30', 'a'], ['2026-11-01', 'b'], ['2099-01-01', 'c']]) {
     await db.prepare('INSERT INTO allowance_counts (day, caller, calls) VALUES (?, ?, 1)').bind(day, caller).run();
   }
-  const removed = await purgeAllowanceCounts(db, NOW);
-  assert.equal(removed, 2);
-  assert.deepEqual((await allowanceRows(db)).map((r) => r.day), ['2026-11-01']);
+  assert.equal(await purgeAllowanceCounts(db), 3);
+  assert.deepEqual(await allowanceRows(db), []);
 });
 
 test('the cron deletes payment claims that have expired, and only those', async () => {
@@ -765,7 +681,7 @@ test('the cron deletes payment claims that have expired, and only those', async 
   assert.deepEqual(results.map((r) => r.claim), ['live']);
 });
 
-test('the scheduled run purges counts alongside the ingest', async () => {
+test('the scheduled run purges them alongside the ingest', async () => {
   const db = new TestD1();
   await db.prepare('INSERT INTO allowance_counts (day, caller, calls) VALUES (?, ?, 1)').bind('2000-01-01', 'old').run();
   const ctx = context();
@@ -778,16 +694,6 @@ test('the scheduled run purges counts alongside the ingest', async () => {
     globalThis.fetch = original;
   }
   assert.deepEqual(await allowanceRows(db), []);
-});
-
-test('callerAddress takes IPv4 whole and IPv6 to its /64', () => {
-  const at = (ip) => callerAddress(new Request('https://x.test/', { headers: ip ? { 'CF-Connecting-IP': ip } : {} }));
-  assert.equal(at('203.0.113.9'), '203.0.113.9');
-  assert.equal(at('2607:fea8:1:2:3:4:5:6'), '2607:fea8:0001:0002::/64');
-  assert.equal(at('2607:FEA8:1:2::'), '2607:fea8:0001:0002::/64');
-  assert.equal(at('2607:fea8::1'), '2607:fea8:0000:0000::/64');
-  assert.equal(at('::ffff:198.51.100.3'), '198.51.100.3', 'an IPv4 mapped address is the IPv4 address');
-  assert.equal(at(''), 'unknown');
 });
 
 test('classify reads a tool call the way the gate does', () => {
@@ -867,4 +773,25 @@ test('no new file carries an em or en dash', () => {
   ]) {
     assert.doesNotMatch(readFileSync(join(root, file), 'utf8'), /[\u2013\u2014]/, file);
   }
+});
+
+test('nothing Bellwether says to a caller or a reader names an allowance or says free', async () => {
+  const db = await seededDb();
+  const env = paidSettings(db);
+  const read = async (path) => (await worker.fetch(new Request(`https://bellwether.dap.solutions${path}`), env, context())).text();
+  const said = {
+    'the page': await read('/'),
+    'llms.txt': await read('/llms.txt'),
+    'openapi.json': await read('/openapi.json'),
+    '/health': await read('/health'),
+    'x402 discovery': await read('/.well-known/x402'),
+    'the manifest': await read('/site.webmanifest'),
+    'the instructions': (await send(env, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).json.result.instructions,
+    'the tool list': JSON.stringify((await send(env, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json),
+    'an unpaid call': JSON.stringify((await send(env, toolCall('recent_regulatory_changes'))).json),
+    'server.json': readFileSync(join(root, 'server.json'), 'utf8'),
+    // ESMA's own words about its own material, which its legal notice asks a reuser to say.
+    'the README': readFileSync(join(root, 'README.md'), 'utf8').replace('ESMA material is available free of charge on the ESMA website.', ''),
+  };
+  for (const [where, text] of Object.entries(said)) assert.doesNotMatch(text, /\bfree\b|daily allowance|\b50 calls|no charge/i, where);
 });

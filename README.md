@@ -2,7 +2,7 @@
 
 A regulatory change feed for financial regulators in Canada, the United States, the United Kingdom and the European Union, delivered as an MCP connector.
 
-Free for people. Agents pay per call. Institutions can take a licence, billed by invoice.
+Agents pay per call, from the first call. Institutions can take a licence, billed by invoice.
 
 Built and maintained by [Dartmouth Advisory Partners](https://dap.solutions), Toronto.
 
@@ -27,7 +27,7 @@ https://bellwether.dap.solutions/mcp
 3. Give it a name, paste the URL above, and click Add.
 4. In a chat, click the plus button, hover Connectors, and toggle it on.
 
-There is nothing to authenticate and nothing to configure. Adding a connector does not switch it on by itself, so the last step matters. Free plan users are limited to one custom connector, which is one reason a Connectors Directory listing is worth pursuing. No submission has been made yet. On Team and Enterprise plans an owner adds it for the organization first.
+There is nothing to authenticate and nothing to configure. Adding a connector does not switch it on by itself, so the last step matters. Claude's entry plan allows one custom connector, which is one reason a Connectors Directory listing is worth pursuing. Claude cannot pay with x402, so its calls to the three data tools are answered with the price, not with records; `list_coverage` answers. No submission has been made yet. On Team and Enterprise plans an owner adds it for the organization first.
 
 The Worker also answers on `https://dap-bellwether.dap-solutions.workers.dev/mcp`, which is kept enabled as a fallback and serves an identical response. Hand out the `bellwether.dap.solutions` address.
 
@@ -42,15 +42,15 @@ The Worker also answers on `https://dap-bellwether.dap-solutions.workers.dev/mcp
 
 All four are read-only. There is no write surface.
 
-Each tool's description, which is what an agent reads before it calls, opens with when to use the tool, then says what it does, then the price, in under 300 characters, for example: "Use when you have a record id and need to know whether the publication was amended and what changed. Returns the record in full with every revision observed since first collection. Free for 50 calls per caller each UTC day, then $0.01 USDC on Base per call via x402." The lines live in `src/descriptions.js`, which the tool list, the price list and the OpenAPI file all read; what an agent needs to build a call is in each tool's input schema.
+Each tool's description, which is what an agent reads before it calls, opens with when to use the tool, then says what it does, then the price, in under 300 characters, for example: "Use when you have a record id and need to know whether the publication was amended and what changed. Returns the record in full with every revision observed since first collection. $0.01 USDC on Base per call via x402. A call that fails is never charged." The lines live in `src/descriptions.js`, which the tool list, the price list and the OpenAPI file all read; what an agent needs to build a call is in each tool's input schema.
 
 ### Price
 
-Free for people: 50 calls a day from any one address to the three data tools, reset at 00:00 UTC. An IPv6 caller is counted per /64, and every /64 in a /48 also shares a ceiling of ten allowances, so a larger block cannot be rotated into free calls. Only answered calls count. `list_coverage`, `initialize` and `tools/list` are always free.
+The three data tools cost $0.01 a call in USDC on Base, from the first call, with [x402](https://x402.org) through [DAP Agent Payments](https://dap.solutions/solutions/systems/agent-payments/). `list_coverage`, `initialize` and `tools/list` are not priced.
 
-Agents pay per call past that: $0.01 in USDC on Base, with [x402](https://x402.org) through [DAP Agent Payments](https://dap.solutions/solutions/systems/agent-payments/). An agent that cannot pay gets a payment required result, with the price and when the allowance resets. A call that fails is never charged and does not count. An answer is released only once its payment has been sent to the chain, one payment buys one answer however many Worker instances it reaches, and a payment may stay valid for at most an hour.
+An agent that cannot pay gets a payment required result with the price. A call that fails is never charged. An answer is released only once its payment has been sent to the chain, one payment buys one answer however many Worker instances it reaches, and a payment may stay valid for at most an hour. Nothing is counted per caller.
 
-The paid tier is off until it is switched on (see Deploying). While it is off, every call is free and nothing is counted per caller. The landing page, `/health` and the MCP `instructions` all say which state is live.
+The paid tier is off until it is switched on (see Deploying), which is how a copy run by someone else behaves: while it is off, no call asks for payment. The landing page, `/health` and the MCP `instructions` all say which state is live.
 
 ### JSON API
 
@@ -61,15 +61,15 @@ The same records as JSON over HTTPS GET, for agents and systems that do not spea
 | `GET /api/search?query=&jurisdiction=&regulator=&category=&since=&until=&limit=` | $0.01 from the first call |
 | `GET /api/recent?jurisdiction=&days=&limit=` | $0.01 from the first call |
 | `GET /api/change?id=` | $0.01 from the first call |
-| `GET /api/coverage` | Free |
+| `GET /api/coverage` | Not priced |
 
-There is no free allowance on the API: people use the connector, and an agent calling an API can pay. That is also what lets x402 directories such as Coinbase's Bazaar list it, since they index an endpoint by calling it and expecting the price. A request with an unknown parameter or a bad value is refused with 400 before any payment is asked for. A record that does not exist answers 404 and is never charged. `since` and `until` are compared as UTC times: a year, a month or a date alone covers that whole period, a time may use `T` or a space, and a time without a zone is UTC. A date the regulator did not publish is `null`, never our collection time. The record id is a query parameter so it never reaches the payment facilitator, which sees the path only.
+The price is asked from the first call, as on `/mcp`. That is also what lets x402 directories such as Coinbase's Bazaar list it, since they index an endpoint by calling it and expecting the price. A request with an unknown parameter or a bad value is refused with 400 before any payment is asked for. A record that does not exist answers 404 and is never charged. `since` and `until` are compared as UTC times: a year, a month or a date alone covers that whole period, a time may use `T` or a space, and a time without a zone is UTC. A date the regulator did not publish is `null`, never our collection time. The record id is a query parameter so it never reaches the payment facilitator, which sees the path only.
 
 Every priced endpoint's 402, and every payment required result from a data tool on `/mcp`, carries an x402 Bazaar listing: an example call that the endpoint answers with the price, its parameters field by field (as strings on the API, with what is required, the values an enum takes, integers as digits), and an example answer with a small schema, so a directory can list the call and an agent can build a valid one before it pays. `/.well-known/x402` names all three priced endpoints. The listing is the same for every caller and holds nothing a caller sent. The examples are in `src/bazaar-examples.json`, written by `npm run build:bazaar`, which runs the real ingest, API and tools over records in the test D1 database and cuts each answer to its first record; the file says where its records came from and when. The copy here was built from the test regulator the tests use, a made up source at example.test. To list real publications instead, run `npm run build:bazaar -- --feeds` on a machine that can reach the regulators, then `npm test`, before deploying.
 
 ### Institutional licences
 
-Institutions can take a licence instead of paying per call: one agreement, one invoice, and a key for their agents, with no crypto wallet. One DAP licence also covers the Compute Market Tracker at `dap.solutions/compute/`. Licences live in their own D1 database, `dap-licences` (`licences.sql`), which both Workers bind as `LICENCES` and nothing else binds; the tracker counts its calls under endpoint names starting `compute:`, so one usage report covers both, and neither Worker can reach the other's records. The key (`dapk_` and 43 characters) is sent as `Authorization: Bearer <key>` or `X-API-Key: <key>` on `/mcp` and `/api`. A licensed call skips the allowance and x402, and each answered call to a data tool or data endpoint adds one to the licence's daily count, which is what the invoice reads. On `/mcp` and the priced `/api` endpoints, an unknown or revoked key answers 401 rather than falling back to the free or paid rails, so a licensee finds out at once; `/api/coverage`, which is free, does not read keys. A key in any other shape, or two different keys, is refused the same way. A licensee may batch MCP calls while the paid tier is off, as anyone may, if every call in the batch carries a string or number id of its own; the batch's counts are written in one transaction before it is released. Any other `Authorization` header is ignored. Every licensed answer is counted before it is released; if the count cannot be written, the answer is withheld with 503. Keys are for the licensee's own servers and agents: the browser preflight does not allow these headers.
+Institutions can take a licence instead of paying per call: one agreement, one invoice, and a key for their agents, with no crypto wallet. One DAP licence also covers the Compute Market Tracker at `dap.solutions/compute/`. Licences live in their own D1 database, `dap-licences` (`licences.sql`), which both Workers bind as `LICENCES` and nothing else binds; the tracker counts its calls under endpoint names starting `compute:`, so one usage report covers both, and neither Worker can reach the other's records. The key (`dapk_` and 43 characters) is sent as `Authorization: Bearer <key>` or `X-API-Key: <key>` on `/mcp` and `/api`. A licensed call skips x402, and each answered call to a data tool or data endpoint adds one to the licence's daily count, which is what the invoice reads. On `/mcp` and the priced `/api` endpoints, an unknown or revoked key answers 401 rather than falling back to payment, so a licensee finds out at once; `/api/coverage`, which is not priced, does not read keys. A key in any other shape, or two different keys, is refused the same way. A licensee may batch MCP calls while the paid tier is off, as anyone may, if every call in the batch carries a string or number id of its own; the batch's counts are written in one transaction before it is released. Any other `Authorization` header is ignored. Every licensed answer is counted before it is released; if the count cannot be written, the answer is withheld with 503. Keys are for the licensee's own servers and agents: the browser preflight does not allow these headers.
 
 ## Coverage
 
@@ -181,7 +181,7 @@ npx wrangler rollback <version-id> --message "Roll back by hand"
 
 ### The paid tier
 
-The payment code in `src/x402/` is the DAP Agent Payments library, vendored unchanged from the Foundry payment edge (`src/x402/VENDORED.md` records the source and the hash of every file). Bellwether wraps it in `src/payments.js` with the daily allowance, and `src/pricing.js` decides from the settings whether the tier is on.
+The payment code in `src/x402/` is the DAP Agent Payments library, vendored unchanged from the Foundry payment edge (`src/x402/VENDORED.md` records the source and the hash of every file). Bellwether wraps it in `src/payments.js`, and `src/pricing.js` decides from the settings whether the tier is on.
 
 It is off until `X402_PAY_TO` is set. Switching it on is settings, not code, and one script does it in order, checking each step:
 
@@ -189,18 +189,18 @@ It is off until `X402_PAY_TO` is set. Switching it on is settings, not code, and
 bash scripts/switch-on.sh      # tests, CDP key check, tables, secrets (wallet last), deploy, /health, paywall
 ```
 
-It asks for the receiving wallet and a Coinbase CDP API key, checks the key with the facilitator before storing anything, and ends by proving the paywall from the machine it runs on: 50 free calls, then call 51 asks for one cent. By hand, the same steps are:
+It asks for the receiving wallet and a Coinbase CDP API key, checks the key with the facilitator before storing anything, and ends by proving the paywall from the machine it runs on: the first call asks for one cent. By hand, the same steps are:
 
 ```bash
-npm run db:migrate                                     # adds allowance_counts, payment_claims and tool_usage_daily
-openssl rand -hex 32 | npx wrangler secret put ALLOWANCE_KEY
+npm run db:migrate                                     # adds payment_claims and tool_usage_daily
+openssl rand -hex 32 | npx wrangler secret put ALLOWANCE_KEY   # hashes payment claims; the name is from the old allowance
 npx wrangler secret put CDP_API_KEY_ID                 # a Coinbase Developer Platform API key
 npx wrangler secret put CDP_API_KEY_SECRET
 npx wrangler secret put X402_PAY_TO                    # the wallet that receives USDC; this one switches it on
 curl -s https://bellwether.dap.solutions/health        # payments.status should read "on"
 ```
 
-`X402_NETWORKS` (Base mainnet, `eip155:8453`) and `FREE_CALLS_PER_DAY` (50) are plain settings in `wrangler.toml`. A setting that is present but wrong leaves the tier off and `/health` names the problem, so a bad setting costs revenue and never costs a light user an answer. A tier switched on before the migration reports `degraded` on `/health`, because it answers metered calls free until the tables exist. Deleting `X402_PAY_TO` switches it off again.
+`X402_NETWORKS` (Base mainnet, `eip155:8453`) is a plain setting in `wrangler.toml`. A setting that is present but wrong fails closed: the data tools and the priced API answer 503, nothing is charged, and `/health` names the problem. A tier switched on before the migration reports `degraded` on `/health`, because a payment's claim could not be kept, so a paid call is refused. Deleting `X402_PAY_TO` switches it off again, and then no call asks for payment.
 
 Known gap, shared with the Foundry edge because it is library code: if the facilitator does not answer a settlement within 30 seconds, the caller is told to resend the same payment, and a resend after the transfer has in fact landed is refused rather than answered. Fix it in dap-foundry and copy it across.
 
@@ -210,7 +210,7 @@ Usage, with no caller attached:
 npx wrangler d1 execute bellwether --remote --command "SELECT * FROM tool_usage_daily ORDER BY day DESC, calls DESC"
 ```
 
-Each answered call on `/api` and each answered `tools/call` on `/mcp` also writes one Workers Analytics Engine data point to the dataset `dap_agent_calls` (binding `AGENT_CALLS`, `src/agent-events.js`), in the layout the Foundry edge and the Compute Market Tracker write, so one weekly report sums all three (dap-solutions-site, `workers/agent-report`): the tool, the outcome (paid, licensed, free, challenged, refused or error), the amount, the status, the network and, for a paid call, a one way hash of the paying wallet. Never the query, an address or a key.
+Each answered call on `/api` and each answered `tools/call` on `/mcp` also writes one Workers Analytics Engine data point to the dataset `dap_agent_calls` (binding `AGENT_CALLS`, `src/agent-events.js`), in the layout the Foundry edge and the Compute Market Tracker write, so one weekly report sums all three (dap-solutions-site, `workers/agent-report`): the tool, the outcome (paid, licensed, no price, challenged, refused or error; the values are in that file), the amount, the status, the network and, for a paid call, a one way hash of the paying wallet. Never the query, an address or a key.
 
 Mutation tests on the payment and analytics branches: `node scripts/mutants/run.mjs` runs each mutant in `scripts/mutants/` against a passing copy and writes `scripts/mutants/REPORT.md`; every one must Deny.
 
@@ -252,15 +252,14 @@ The connector keeps no accounts for people and no email addresses. This page cou
 
 This section is kept word for word in step with the privacy section rendered on the landing page, from `PRIVACY` in `src/landing.js`. A test fails if they differ. Change one and change the other.
 
-- **What is stored.** Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the allowance counts and payment claims described below. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.
+- **What is stored.** Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the payment claims described below. Nothing is counted per caller. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.
 - **What is received.** Tool calls arrive as search parameters, for example a keyword or jurisdiction. These are used to answer the request and are not stored, logged to durable storage, or associated with any identity. A paid call also carries an x402 payment authorization, a signed USDC transfer from the caller's wallet. It is passed to the payment facilitator and not stored here. A licensed call carries the institution's key, which is checked against a stored hash and not stored itself.
-- **Allowance counts.** While the paid tier is on, the service counts calls to the three data tools per caller per UTC day, to meter the free allowance. The caller is recorded only as a keyed hash of its network address, bound to the day and never stored with the query. For IPv6 the count is kept for the /64 and for the /48 it sits in. Without the key, which only the service holds, a hash cannot be turned back into an address. Counts are deleted by the first scheduled run after the day ends, normally at 00:00 UTC. The Price section says whether the paid tier is on.
 - **Payment claims.** For each paid call, a keyed hash of its payment authorization is kept so one payment cannot buy two answers. A payment may stay valid for at most an hour, and its claim is deleted by the first scheduled run after it expires, so within a day. It holds no query, and without the service's key it cannot be matched to the transfer.
 - **Licences.** An institution that takes a licence has one record: its name as written on the licence, an internal note about the agreement, when the licence was issued and revoked, and a one-way hash of its key. The key itself is never stored. Each answered call under a licence adds one to a daily count for that licence and endpoint, which is what the invoice reads. No query or address is stored with it.
 - **Accounts.** There are none for people. The service has no sign in, so it holds no passwords or email addresses. A licence is not an account: it holds only what the Licences row describes.
 - **Analytics.** This page uses Cloudflare Web Analytics, a cookieless measurement service. It records the page viewed, the referring link, browser and operating system, approximate country and page load timings. It sets no cookies and writes nothing to your device. Visitor IP addresses are used to derive country and are not stored by the service. The connector endpoint at /mcp does not load the beacon. Tool calls are counted only as described above.
-- **Third party sharing.** We do not sell personal information. Regulatory records are free within the daily allowance, then by paid call or licence. This page loads no third party fonts, no advertising and no cross site trackers. The only third party request it makes is the analytics beacon described above. A paid call's payment authorization goes to Coinbase's x402 facilitator, which verifies it and settles the transfer on the Base network, where the transfer is public. The query is never sent to it.
-- **Retention.** Regulatory records and their revision history are retained indefinitely, because the historical record is the point of the service. Daily totals per tool are retained to report usage. Allowance counts are deleted once their day ends, and payment claims once they expire. Licence records and their daily counts are kept for invoicing and audit. Like everything in the database, a deleted row stays in Cloudflare D1's point-in-time recovery for up to 30 days, where only the service can restore it. Request parameters are not retained.
+- **Third party sharing.** We do not sell personal information. Regulatory records are answered by paid call or under a licence. This page loads no third party fonts, no advertising and no cross site trackers. The only third party request it makes is the analytics beacon described above. A paid call's payment authorization goes to Coinbase's x402 facilitator, which verifies it and settles the transfer on the Base network, where the transfer is public. The query is never sent to it.
+- **Retention.** Regulatory records and their revision history are retained indefinitely, because the historical record is the point of the service. Daily totals per tool are retained to report usage. Payment claims are deleted once they expire. Licence records and their daily counts are kept for invoicing and audit. Like everything in the database, a deleted row stays in Cloudflare D1's point-in-time recovery for up to 30 days, where only the service can restore it. Request parameters are not retained.
 - **Infrastructure.** Hosted on Cloudflare Workers and D1, with Cloudflare Web Analytics on this page. The Worker keeps no request logs: it logs errors and the collection summary, never a caller's address or query. Cloudflare processes requests as an infrastructure provider and as an analytics processor under its own terms. Paid calls settle through Coinbase's x402 facilitator under its own terms.
 - **Contact.** bsibeth@dap.solutions
 

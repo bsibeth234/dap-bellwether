@@ -30,7 +30,6 @@ function productionSettings(extra = {}) {
     DB: new TestD1(),
     X402_PAY_TO: '0x' + '7a'.repeat(20),
     X402_NETWORKS: tomlVar('X402_NETWORKS'),
-    FREE_CALLS_PER_DAY: tomlVar('FREE_CALLS_PER_DAY'),
     ALLOWANCE_KEY: 'k'.repeat(64),
     CDP_API_KEY_ID: 'test-key-id',
     CDP_API_KEY_SECRET: 's'.repeat(88),
@@ -44,10 +43,10 @@ function context() {
 
 /** Every dollar amount in a text. */
 const dollars = (text) => [...text.matchAll(/\$\d+(?:\.\d+)?/g)].map((m) => m[0]);
-/** Every allowance in a text: "free for N calls". */
-const allowances = (text) => [...text.matchAll(/free for (\d+) calls/gi)].map((m) => Number(m[1]));
+/** Any word for a call that costs nothing. */
+const UNPAID = /\bfree\b|allowance|no charge|calls per caller/i;
 
-test('every price and allowance in llms.txt is the one in the config', () => {
+test('every price in llms.txt is the one in the config, and it names no allowance', () => {
   const env = productionSettings();
   const pricing = pricingFor(env);
   assert.equal(pricing.status, 'on', 'the production settings switch the tier on');
@@ -57,37 +56,42 @@ test('every price and allowance in llms.txt is the one in the config', () => {
   assert.ok(amounts.length >= 4, 'the MCP price and each priced API route are stated');
   for (const amount of amounts) assert.equal(amount, PRICE, `${amount} is the configured price`);
 
-  const stated = allowances(text);
-  assert.ok(stated.length >= 1, 'the allowance is stated');
-  for (const n of stated) assert.equal(n, Number(tomlVar('FREE_CALLS_PER_DAY')), `${n} is FREE_CALLS_PER_DAY`);
+  assert.doesNotMatch(text, UNPAID);
+  assert.match(text, /per call in USDC on Base from the first call, paid with x402/);
 
   // The network named is the one configured, and the price agrees with the OpenAPI document.
   const network = usdcFor(tomlVar('X402_NETWORKS').split(',')[0].trim()).label;
-  assert.match(text, new RegExp(`USDC on ${network}, paid with x402`));
+  assert.match(text, new RegExp(`USDC on ${network} from the first call, paid with x402`));
   for (const item of Object.values(openApiDocument().paths)) {
     const info = item.get['x-payment-info'];
     if (info) assert.equal(`$${info.price.amount}`, PRICE);
   }
 });
 
-test('llms.txt follows the config: a changed allowance or network changes the file, nothing is fixed in it', () => {
+test('llms.txt follows the config: a changed network changes the file, and an old allowance setting does not', () => {
   const text = llmsTxt(productionSettings({ FREE_CALLS_PER_DAY: '7', X402_NETWORKS: 'eip155:84532' }));
-  assert.deepEqual([...new Set(allowances(text))], [7]);
   assert.match(text, /USDC on Base Sepolia/);
-  assert.ok(!/\b50\b/.test(text), 'no allowance left over from wrangler.toml');
+  assert.doesNotMatch(text, UNPAID);
+  assert.ok(!/\b7\b/.test(text));
 });
 
-test('with the paid tier off, llms.txt states no price and no allowance, because none is charged', () => {
-  for (const env of [{}, { X402_PAY_TO: '0x' + '7a'.repeat(20) }]) {
-    assert.notEqual(pricingFor(env).status, 'on');
-    const text = llmsTxt(env);
-    assert.deepEqual(dollars(text), []);
-    assert.deepEqual(allowances(text), []);
-    assert.match(text, /Payments are off right now\. Every tool and every API route is free\./);
-  }
+test('with the paid tier off, llms.txt states no price, because none is charged', () => {
+  assert.equal(pricingFor({}).status, 'off');
+  const text = llmsTxt({});
+  assert.deepEqual(dollars(text), []);
+  assert.doesNotMatch(text, UNPAID);
+  assert.match(text, /Payments are off right now\. No tool and no API route asks for payment\./);
 });
 
-test('llms.txt names every MCP tool and every API route, each paid or free as the service has it', () => {
+test('with a wrong payment setting, llms.txt still states the price of the calls it refuses', () => {
+  const env = { X402_PAY_TO: '0x' + '7a'.repeat(20) };
+  assert.equal(pricingFor(env).status, 'misconfigured');
+  const text = llmsTxt(env);
+  assert.ok(dollars(text).length >= 4);
+  assert.doesNotMatch(text, /Payments are off/);
+});
+
+test('llms.txt names every MCP tool and every API route, each priced as the service has it', () => {
   const env = productionSettings();
   const text = llmsTxt(env);
   const lines = text.split('\n');
@@ -95,8 +99,8 @@ test('llms.txt names every MCP tool and every API route, each paid or free as th
   for (const tool of TOOLS) {
     const line = lines.find((l) => l.startsWith(`- ${tool.name}: `));
     assert.ok(line, `${tool.name} has a line`);
-    if (METERED_TOOLS.includes(tool.name)) assert.match(line, /Free for \d+ calls per caller each UTC day, then \$/);
-    else assert.match(line, /Always free\.$/);
+    if (METERED_TOOLS.includes(tool.name)) assert.match(line, /Paid: \$0\.01 per call from the first call\.$/);
+    else assert.match(line, /Not priced\.$/);
   }
   assert.ok(lines.includes(`All ${TOOLS.length} MCP tools are read-only.`));
   assert.ok(TOOLS.every((t) => t.annotations && t.annotations.readOnlyHint === true), 'every tool is read-only');
@@ -105,9 +109,8 @@ test('llms.txt names every MCP tool and every API route, each paid or free as th
     const line = lines.find((l) => l.startsWith(`- GET ${ORIGIN}${path}: `));
     assert.ok(line, `${path} has a line`);
     if (item.get['x-payment-info']) assert.match(line, /Paid: \$[\d.]+ per call from the first call\./);
-    else assert.match(line, /Free\.$/);
+    else assert.match(line, /Not priced\.$/);
   }
-  assert.match(text, /There is no free allowance on \/api\./);
 });
 
 test('llms.txt says what the service is, how to connect, how to pay without a wallet, and whose terms apply', () => {
@@ -122,7 +125,7 @@ test('llms.txt says what the service is, how to connect, how to pay without a wa
     `MCP, streamable HTTP: ${remote.url}`,
     `MCP Registry name: ${SERVER.name}`,
     `OpenAPI 3.1: ${ORIGIN}/openapi.json`,
-    'list_coverage is always free',
+    'list_coverage, initialize and tools/list are not priced',
     'A call that fails or is refused is never charged.',
     'a DAP licence key instead of a wallet',
     'one invoice',

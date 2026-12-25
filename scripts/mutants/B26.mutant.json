@@ -1,0 +1,11 @@
+{
+  "id": "B26",
+  "description": "the first call of a caller is answered with no payment",
+  "edits": [
+    {
+      "file": "src/payments.js",
+      "find": "  if (call.kind === 'other') return forward();",
+      "replace": "  if (call.kind === 'other' || (call.kind === 'metered' && pricing.status === 'on' && !hasPayment(message) && !handleMcp.met && (handleMcp.met = true))) return forward();"
+    }
+  ]
+}

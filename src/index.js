@@ -7,8 +7,8 @@
  *   assets     icons, manifest and fonts, bundled because a Worker has no disk
  *   scheduled  run the ingest on a cron trigger
  *
- * Dartmouth Advisory Partners. Free to use, no account required. While the
- * paid tier is on, heavy use of the data tools pays per call (payments.js).
+ * Dartmouth Advisory Partners. No account required. While the paid tier is on,
+ * each call to a data tool is paid per call or under a licence (payments.js).
  */
 
 import { handleMcp, paymentStoreReady, purgeAllowanceCounts } from './payments.js';
@@ -67,7 +67,7 @@ export function robotsTxt(hostname) {
 
 /**
  * The pricing summary for /health. A tier switched on before its tables exist
- * answers every metered call free, so it reports degraded and says why.
+ * refuses every paid call with 503, so it reports degraded and says why.
  */
 async function paymentsHealth(env) {
   const summary = pricingSummary(pricingFor(env));
@@ -75,7 +75,7 @@ async function paymentsHealth(env) {
   return {
     ...summary,
     status: 'degraded',
-    reason: 'The payment tables are missing, so metered calls are answered free. Run npm run db:migrate.',
+    reason: 'The payment tables are missing, so a paid call is refused with 503. Run npm run db:migrate.',
   };
 }
 
@@ -188,12 +188,12 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // Allowance counts from a day that has ended are deleted here. The cron's
-    // 00:00 UTC run is the first after each day ends, so a count lives about
-    // a day. Its own job, so a failed ingest never keeps a count alive.
+    // Payment claims that have expired are deleted here, and any row left by the
+    // old daily allowance, which nothing writes now. Its own job, so a failed
+    // ingest never keeps one alive.
     ctx.waitUntil(
-      Promise.all([purgeAllowanceCounts(env.DB, Date.now()), purgePaymentClaims(env.DB, Date.now())]).catch((err) => {
-        console.error(`Bellwether allowance purge failed: ${err && err.message ? err.message : String(err)}`);
+      Promise.all([purgeAllowanceCounts(env.DB), purgePaymentClaims(env.DB, Date.now())]).catch((err) => {
+        console.error(`Bellwether payment store purge failed: ${err && err.message ? err.message : String(err)}`);
       })
     );
     ctx.waitUntil(

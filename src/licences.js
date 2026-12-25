@@ -6,13 +6,13 @@
  * The key is sent as `Authorization: Bearer <key>` or `X-API-Key: <key>` on
  * /mcp and on the JSON API, from the licensee's own servers and agents (the
  * browser preflight does not allow these headers, by design). A valid key
- * answers without the free allowance and without x402; every answered call to
+ * answers without x402; every answered call to
  * a data tool or data endpoint is counted for that licence and day before the
  * answer is released, which is what the invoice reads.
  *
  * An Authorization or X-API-Key header that mentions dapk_ is treated as a
  * licence attempt. Any other Authorization header is ignored, so a client that sends an unrelated token
- * keeps the free and pay per call rails exactly as before. A DAP key that is
+ * keeps the pay per call rail exactly as before. A DAP key that is
  * unknown, revoked or sent in the wrong shape is refused with 401 rather than
  * quietly answered under another rail: a licensee whose key stops working
  * must find out at once, not be charged in USDC or cut to 50 a day.
@@ -43,7 +43,7 @@ export const LICENCE_ID_PATTERN = /^lic_[0-9a-f]{8}$/;
  * in exactly two shapes, `Authorization: Bearer <key>` or `X-API-Key: <key>`.
  * Either header mentioning dapk_ (in any case) in another shape, or the two
  * headers carrying different keys, is malformed and refused: a key sent
- * slightly wrong must fail loudly, never slip through to the free or paid
+ * slightly wrong must fail loudly, never slip through to the pay per call
  * rails. A header that does not mention dapk_ is not ours, and is ignored, as
  * is a key sent in any other header.
  *

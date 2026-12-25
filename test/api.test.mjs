@@ -63,7 +63,7 @@ async function seededDb() {
 }
 
 function paidSettings(db, extra = {}) {
-  return { DB: db, LICENCES: db.licences, X402_PAY_TO: PAY_TO, X402_NETWORKS: 'eip155:84532', ALLOWANCE_KEY, FREE_CALLS_PER_DAY: '2', ...extra };
+  return { DB: db, LICENCES: db.licences, X402_PAY_TO: PAY_TO, X402_NETWORKS: 'eip155:84532', ALLOWANCE_KEY, ...extra };
 }
 
 function fakeFacilitator({ valid = true, settles = true } = {}) {
@@ -197,7 +197,7 @@ test('with the paid tier on, the first call is priced: 402 with the price and th
   assert.deepEqual(await usage(db), ['api:search challenged 1']);
 });
 
-test('every spelling of a priced path is priced through the Worker, never answered free', async () => {
+test('every spelling of a priced path is priced through the Worker, never answered unpaid', async () => {
   const db = await seededDb();
   const env = paidSettings(db, { X402_FACILITATOR_URL: 'https://x402.org/facilitator' });
   for (const path of ['/API/Search', '/api//search/', '/api/./search', '/api/%73earch', '/Api/Recent', '/api/change']) {
@@ -383,7 +383,7 @@ test('HEAD answers the price, OPTIONS the preflight, other methods 405, all with
   assert.equal(post.response.status, 405);
 });
 
-test('coverage is free, and an unknown path is 404', async () => {
+test('coverage is not priced, and an unknown path is 404', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
   const { response, json } = await get(env, '/api/coverage');
@@ -396,12 +396,28 @@ test('coverage is free, and an unknown path is 404', async () => {
   assert.equal(missing.response.status, 404);
 });
 
-test('with the paid tier off, the API answers free and counts usage only', async () => {
+test('with the paid tier off, the API asks for no payment and counts usage only', async () => {
   const db = await seededDb();
   const { response, json } = await get({ DB: db }, '/api/search?query=capital');
   assert.equal(response.status, 200);
   assert.equal(json.count, 1);
   assert.deepEqual(await usage(db), ['api:search unmetered 1']);
+});
+
+test('with a wrong payment setting, every priced endpoint refuses with 503 and answers nothing unpaid', async () => {
+  const db = await seededDb();
+  const env = paidSettings(db, { ALLOWANCE_KEY: undefined });
+  for (const path of ['/api/search?query=capital', '/api/recent?days=365', '/api/recent', `/api/change?id=${'0'.repeat(32)}`]) {
+    const { response, json } = await get(env, path);
+    assert.equal(response.status, 503, path);
+    assert.equal(json.error, 'payments_unavailable');
+    assert.match(json.message, /Nothing was charged/);
+    assert.equal('records' in json, false);
+  }
+  assert.equal((await get(env, '/api/search?limit=0')).response.status, 400, 'a bad request is still a bad request');
+  assert.equal((await get(env, '/api/coverage')).response.status, 200);
+  const licence = await issue(db);
+  assert.equal((await get(env, '/api/search?query=capital', { headers: { Authorization: `Bearer ${licence.key}` } })).response.status, 200, 'a licence needs no wallet');
 });
 
 // ---------------------------------------------------------------- licences
@@ -460,7 +476,7 @@ test('an Authorization header that is not a DAP key is ignored: the price applie
   assert.equal(response.status, 402);
 });
 
-test('a licence key on /mcp answers past the allowance, counts per licence, and strips any payment', async () => {
+test('a licence key on /mcp answers with no payment, counts per licence, and strips any payment', async () => {
   const db = await seededDb();
   const env = paidSettings(db);
   const licence = await issue(db);
@@ -490,8 +506,6 @@ test('a licence key on /mcp answers past the allowance, counts per licence, and 
   const withPayment = await call({ 'x402/payment': { x402Version: 2 } });
   assert.equal(withPayment.json.result.isError, undefined);
   assert.equal(facilitator.seen.verify.length, 0, 'no payment is read under a licence');
-  const { results } = await db.prepare('SELECT COUNT(*) AS n FROM allowance_counts').all();
-  assert.equal(results[0].n, 0, 'a licensed caller uses no allowance');
   const rows = await licenceUsage(db);
   assert.deepEqual(rows.map((r) => `${r.endpoint} ${r.calls}`), ['search_regulatory_changes 6']);
 });

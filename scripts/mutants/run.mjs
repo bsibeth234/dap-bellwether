@@ -21,7 +21,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
 // Everything the tests read: the code, the tests and their fixtures, both schemas, the settings and the
 // documents the tests hold word for word.
-const COPY = ['src', 'test', 'scripts', 'package.json', 'wrangler.toml', 'schema.sql', 'licences.sql', 'README.md', 'CLAUDE.md', 'server.json'];
+const COPY = ['src', 'test', 'scripts', 'package.json', 'wrangler.toml', 'schema.sql', 'licences.sql', 'README.md', 'CLAUDE.md', 'server.json', '.github'];
 
 const mutants = readdirSync(here)
   .filter((f) => f.endsWith('.mutant.json'))
@@ -64,6 +64,6 @@ for (const m of [{ id: 'baseline', description: 'no edit', edits: [] }, ...mutan
 }
 writeFileSync(
   join(here, 'REPORT.md'),
-  `# Mutants: Bellwether\n\nEach mutant edits one payment or analytics branch of the change of 4 November 2026 (Use when descriptions, a Bazaar listing on every price, one Analytics Engine data point per answered call) and must Deny: npm test must fail with the edit applied. A copy with no edit passes first. Run: \`node scripts/mutants/run.mjs\`.\n\n| Mutant | Defect | Result | First failing tests |\n| --- | --- | --- | --- |\n${rows.join('\n')}\n\n${survived === 0 ? `All ${mutants.length} Deny.` : `${survived} of ${mutants.length} passed: each is a defect the tests cannot see.`}\n`,
+  `# Mutants: Bellwether\n\nEach mutant edits one payment or analytics branch of the change of 4 November 2026 (Use when descriptions, a Bazaar listing on every price, one Analytics Engine data point per answered call) or of 25 December 2026 (priced from the first call, B25 to B28) and must Deny: npm test must fail with the edit applied. A copy with no edit passes first. Run: \`node scripts/mutants/run.mjs\`.\n\n| Mutant | Defect | Result | First failing tests |\n| --- | --- | --- | --- |\n${rows.join('\n')}\n\n${survived === 0 ? `All ${mutants.length} Deny.` : `${survived} of ${mutants.length} passed: each is a defect the tests cannot see.`}\n`,
 );
 process.exit(survived === 0 ? 0 : 1);

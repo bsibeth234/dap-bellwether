@@ -5,20 +5,20 @@
  * /openapi.json is:
  *   the JSON API routes, their prices and the terms   openApiDocument() (openapi.js)
  *   the MCP tools                                      TOOLS (tools.js) and their jobs (descriptions.js)
- *   the allowance, the price and the network           pricingFor(env) (pricing.js), the live settings
+ *   the price and the network                          pricingFor(env) (pricing.js), the live settings
  *   the MCP endpoint, registry name and source repo    server.json, the file the MCP Registry publishes
  *   the regulators covered                             enabledSources() (sources.js)
- * So it cannot promise a price, a route or an allowance the service does not have. Built per request rather
- * than at build time because the allowance (FREE_CALLS_PER_DAY) and whether the paid tier is on (the secret
- * X402_PAY_TO) are runtime settings: a file written at build time could quote a price the service is not
- * charging. test/llms.test.mjs holds every price and allowance here to the config.
+ * So it cannot promise a price or a route the service does not have. Built per request rather than at build
+ * time because the network and whether the paid tier is on (the secret X402_PAY_TO) are runtime settings: a
+ * file written at build time could quote a price the service is not charging. test/llms.test.mjs holds every
+ * price here to the config.
  */
 
 import SERVER from '../server.json' with { type: 'json' };
 import { openApiDocument } from './openapi.js';
 import { METERED_TOOLS, PRICE, pricingFor } from './pricing.js';
 import { TOOLS } from './tools.js';
-import { jobOf } from './descriptions.js';
+import { NOT_PRICED, jobOf } from './descriptions.js';
 import { JURISDICTIONS, enabledSources } from './sources.js';
 
 /** "a, b and c". */
@@ -49,7 +49,7 @@ function mcpUrl() {
   return remote.url;
 }
 
-/** The price an OpenAPI operation states for x402 directories, or null for a free one. */
+/** The price an OpenAPI operation states for x402 directories, or null for one that is not priced. */
 function operationPrice(operation) {
   const info = operation['x-payment-info'];
   if (!info) return null;
@@ -68,7 +68,9 @@ function operationPrice(operation) {
 export function llmsTxt(env) {
   const doc = openApiDocument();
   const pricing = pricingFor(env);
-  const on = pricing.status === 'on';
+  // Any state but off is priced: a wrong setting refuses priced calls, it never answers them unpaid.
+  const on = pricing.status !== 'off';
+  const label = on ? pricing.network.label : '';
   const origin = doc.servers[0].url;
   const operator = doc.info.contact;
   const terms = doc.info.termsOfService;
@@ -76,10 +78,10 @@ export function llmsTxt(env) {
 
   const tools = TOOLS.map((tool) => {
     const price = !METERED_TOOLS.includes(tool.name)
-      ? 'Always free.'
+      ? NOT_PRICED
       : on
-        ? `Free for ${pricing.freeCallsPerDay} calls per caller each UTC day, then ${pricing.price} per call.`
-        : 'Free.';
+        ? `Paid: ${PRICE} per call from the first call.`
+        : 'No payment is asked while payments are off.';
     return `- ${tool.name}: ${jobOf(tool.name)} ${price}`;
   });
 
@@ -87,22 +89,20 @@ export function llmsTxt(env) {
     const operation = item.get;
     const price = operationPrice(operation);
     const params = (operation.parameters || []).filter((p) => p.in === 'query').map((p) => (p.required ? `${p.name} (required)` : p.name));
-    const cost = price === null ? 'Free.' : on ? `Paid: ${pricing.price} per call from the first call.` : 'Free while payments are off.';
+    const cost = price === null ? NOT_PRICED : on ? `Paid: ${PRICE} per call from the first call.` : 'No payment is asked while payments are off.';
     const takes = params.length ? ` Parameters: ${params.join(', ')}.` : '';
-    return `- GET ${origin}${path}: ${operation.summary.replace(/ Free\.$/, '')} ${cost}${takes}`;
+    return `- GET ${origin}${path}: ${operation.summary.replace(` ${NOT_PRICED}`, '')} ${cost}${takes}`;
   });
 
   const payment = on
     ? [
-        `- MCP data tools (${metered}): free for ${pricing.freeCallsPerDay} calls per caller each UTC day.`,
-        '- The allowance resets at 00:00 UTC.',
-        `- After the allowance: ${pricing.price} per call in USDC on ${pricing.network.label}, paid with x402.`,
-        '- list_coverage is always free, and so are initialize and tools/list.',
-        `- JSON API: paid routes cost ${pricing.price} per call in USDC on ${pricing.network.label} from the first call. There is no free allowance on /api.`,
+        `- MCP data tools (${metered}): ${PRICE} per call in USDC on ${label} from the first call, paid with x402.`,
+        `- JSON API: paid routes cost ${PRICE} per call in USDC on ${label} from the first call, paid with x402.`,
+        '- list_coverage, initialize and tools/list are not priced.',
         '- How to pay: call, read the price from the PAYMENT-REQUIRED header of the 402, call again with a signed payment in PAYMENT-SIGNATURE.',
-        '- A call that fails or is refused is never charged. A failed MCP call does not count against the allowance.',
+        '- A call that fails or is refused is never charged.',
       ]
-    : ['- Payments are off right now. Every tool and every API route is free.', '- When payments are on, this file states the allowance and the price.'];
+    : ['- Payments are off right now. No tool and no API route asks for payment.', '- When payments are on, this file states the price.'];
 
   const lines = [
     '# DAP Bellwether',
@@ -113,7 +113,7 @@ export function llmsTxt(env) {
     '- Coverage starts from when this service first collected each source. It is not a full archive.',
     '- Use list_coverage before reading an absence of results as an absence of publications.',
     `- Regulators collected. ${coverageLine()}`,
-    '- Free for people. Agents pay per call.',
+    '- Agents pay per call. Institutions take a licence.',
     '',
     '## Connect',
     '',
@@ -136,7 +136,7 @@ export function llmsTxt(env) {
     '',
     ...payment,
     `- Institutions: a DAP licence key instead of a wallet. One agreement, one invoice for what was used.`,
-    '- A licence key skips the allowance and x402. Send it as Authorization: Bearer <key> or X-API-Key: <key> on /mcp and /api.',
+    '- A licence key is used instead of x402. Send it as Authorization: Bearer <key> or X-API-Key: <key> on /mcp and /api.',
     `- Licences: write to ${operator.email}`,
     '',
     '## Terms and operator',

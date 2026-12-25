@@ -1,33 +1,29 @@
 /**
- * The metered MCP endpoint: a free daily allowance per caller, then x402.
+ * The priced MCP endpoint: every data call is paid with x402 or under a licence.
  *
- *   initialize, tools/list, list_coverage    always free, never counted per caller
- *   a data tool, within the allowance       answered free, one more on the caller's count
- *   a data tool, past the allowance         a payment required result, with the price
+ *   initialize, tools/list, list_coverage    not priced
+ *   a data tool, with no payment            a payment required result, with the price
  *   a data tool, with a payment attached    verified, answered, settled, then released
- *   a call that fails                        never charged, its count given back
+ *   a call that fails                        never charged
  *   any call with a DAP licence key          answered under the licence (licences.js):
- *                                            no allowance, no x402, counted per licence
+ *                                            no x402, counted per licence
+ *   a data tool while payments cannot be     503, nothing charged and nothing answered
+ *   taken (a wrong setting, pricing.js)
  *
- * With the paid tier off, every call is free and nothing is counted per caller.
- * In both states a daily total per tool, with no caller attached, is kept so
- * we know what the service is actually used for, and each answered tools/call
- * adds one Workers Analytics Engine data point (agent-events.js): the tool, the
- * outcome, a hash of the paying wallet and the amount, never the arguments.
- *
- * The caller is the network address the request came from, IPv6 taken to its
- * /64 because one host usually holds a whole /64, with a shared ceiling across
- * the /48 so a larger block cannot be rotated into free allowances. The address
- * is never stored. What is stored is a keyed hash of it, bound to the day, and
- * the rows are deleted by the first scheduled run after that day ends.
+ * Nothing is counted per caller, so no network address is read here. A daily total per tool, with no
+ * caller attached, is kept so we know what the service is actually used for, and
+ * each answered tools/call adds one Workers Analytics Engine data point
+ * (agent-events.js): the tool, the outcome, a hash of the paying wallet and the
+ * amount, never the arguments. With the paid tier off (no wallet set, as in a
+ * copy run by someone else) no call asks for payment.
  *
  * The server receives the message inspected here, re-serialized, never the
  * raw bytes. A body that does not parse is answered here as a parse error, so
- * no difference between two readers can carry a call past the meter.
+ * no difference between two readers can carry a call past the gate.
  */
 
 import { handleMcpRequest, isAllowedOrigin } from './mcp.js';
-import { METERED_TOOLS, NETWORK_ALLOWANCE_MULTIPLE, pricingFor } from './pricing.js';
+import { METERED_TOOLS, pricingFor } from './pricing.js';
 import { TOOLS } from './tools.js';
 import { countLicensedCall, countLicensedCalls, licenceRefused, licenceUnavailable, readLicence } from './licences.js';
 import { recordMcpCall } from './agent-events.js';
@@ -52,16 +48,10 @@ export function utcDay(ms) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** The next 00:00 UTC after a timestamp, as an ISO string. */
-function nextReset(ms) {
-  const d = new Date(ms);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toISOString();
-}
-
 /**
  * What a message is, for metering.
  *   other      not a tool call
- *   free       a tool call to an unmetered tool
+ *   free       a tool call to a tool that is not priced
  *   metered    a tool call to a metered tool
  *   malformed  something a lenient reader might still run as a tool call
  *
@@ -84,96 +74,12 @@ function hasPayment(message) {
 }
 
 /**
- * The caller's network address, as metered. IPv4 whole, IPv6 to its /64.
- * Never stored: only its keyed hash is.
- */
-export function callerAddress(request) {
-  const raw = (request.headers.get('CF-Connecting-IP') || '').trim().toLowerCase();
-  if (!raw) return 'unknown';
-  if (!raw.includes(':')) return raw;
-  const mapped = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw);
-  if (mapped) return mapped[1];
-  const [head, tail] = raw.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const groups =
-    tail === undefined ? left : [...left, ...Array(Math.max(8 - left.length - right.length, 0)).fill('0'), ...right];
-  return `${groups
-    .slice(0, 4)
-    .map((g) => g.padStart(4, '0'))
-    .join(':')}::/64`;
-}
-
-/**
- * Every count a call is held to: the address itself, and for IPv6 its /48 at
- * a higher ceiling.
- *
- * @returns {{ address: string, limit: number }[]}
- */
-export function callerScopes(request, freeCallsPerDay) {
-  const address = callerAddress(request);
-  const scopes = [{ address, limit: freeCallsPerDay }];
-  if (address.endsWith('::/64')) {
-    const network = `${address.slice(0, -'::/64'.length).split(':').slice(0, 3).join(':')}::/48`;
-    scopes.push({ address: network, limit: freeCallsPerDay * NETWORK_ALLOWANCE_MULTIPLE });
-  }
-  return scopes;
-}
-
-let hmacKey = { secret: null, key: null };
-
-/** A keyed one-way hash of the caller, bound to the day, so no two days link. */
-export async function callerHash(secret, day, address) {
-  if (hmacKey.secret !== secret) {
-    const key = await crypto.subtle.importKey(
-      'raw',
-      new TextEncoder().encode(secret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
-    hmacKey = { secret, key };
-  }
-  const mac = await crypto.subtle.sign('HMAC', hmacKey.key, new TextEncoder().encode(`${day}|${address}`));
-  return [...new Uint8Array(mac).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * Adds one to each count for the day, in one statement, and returns the new
- * counts by caller hash.
- */
-export async function countCalls(db, day, callers) {
-  const values = callers.map(() => '(?, ?, 1)').join(', ');
-  const { results } = await db
-    .prepare(
-      `INSERT INTO allowance_counts (day, caller, calls) VALUES ${values} ` +
-        'ON CONFLICT (day, caller) DO UPDATE SET calls = calls + 1 RETURNING caller, calls'
-    )
-    .bind(...callers.flatMap((caller) => [day, caller]))
-    .all();
-  return new Map(results.map((row) => [row.caller, Number(row.calls)]));
-}
-
-/** Gives back the count taken for a call that failed. */
-export async function refundCalls(db, day, callers) {
-  await db
-    .prepare(
-      `UPDATE allowance_counts SET calls = calls - 1 WHERE day = ? AND caller IN (${callers
-        .map(() => '?')
-        .join(', ')}) AND calls > 0`
-    )
-    .bind(day, ...callers)
-    .run();
-}
-
-/**
  * Whether the tables the paid tier writes exist. /health asks, so a tier
- * switched on before the migration shows as degraded instead of quietly
- * answering every call free.
+ * switched on before the migration shows as degraded: a paid call would be
+ * refused, because its claim could not be kept.
  */
 export async function paymentStoreReady(db) {
   try {
-    await db.prepare('SELECT 1 FROM allowance_counts WHERE 0').all();
     await db.prepare('SELECT 1 FROM payment_claims WHERE 0').all();
     return true;
   } catch {
@@ -192,15 +98,18 @@ export async function recordUsage(db, day, tool, outcome) {
     .run();
 }
 
-/** Deletes every allowance count from a day that has ended. Run by the cron. */
-export async function purgeAllowanceCounts(db, nowMs) {
-  const result = await db.prepare('DELETE FROM allowance_counts WHERE day < ?').bind(utcDay(nowMs)).run();
+/**
+ * Deletes the per caller counts the old daily allowance kept. Nothing
+ * writes one any more, so every row goes at the first scheduled run.
+ */
+export async function purgeAllowanceCounts(db) {
+  const result = await db.prepare('DELETE FROM allowance_counts').run();
   return (result && result.meta && result.meta.changes) || 0;
 }
 
 /**
  * One analytics data point for an answered tools/call (agent-events.js). A side record, like usage: it
- * never delays or breaks an answer. A free call the tool refused is recorded as refused, read from a copy
+ * never delays or breaks an answer. An unpriced call the tool refused is recorded as refused, read from a copy
  * of the reply off the answer's path.
  */
 function track(env, ctx, tool, meter, response) {
@@ -278,7 +187,7 @@ function withBody(request, text) {
  * x402 body stays first and untouched, so a paying client parses what it
  * expects; the explanation is for the model, and through it the user.
  */
-async function explainAllowance(response, pricing, nowMs) {
+async function explainPrice(response, pricing) {
   let body;
   try {
     body = await response.clone().json();
@@ -290,9 +199,9 @@ async function explainAllowance(response, pricing, nowMs) {
   result.content.push({
     type: 'text',
     text:
-      `The free allowance of ${pricing.freeCallsPerDay} calls a day to Bellwether's data tools is used up for this caller. ` +
-      `Each further call costs ${pricing.price} in USDC on ${pricing.network.label}, paid per call with x402 (DAP Agent Payments). ` +
-      `The allowance resets at ${nextReset(nowMs)}. list_coverage stays free. Use is under the DAP API terms: https://dap.solutions/terms/api/.`,
+      `Each call to Bellwether's data tools costs ${pricing.price} in USDC on ${pricing.network.label}, from the first call, paid with x402 (DAP Agent Payments). ` +
+      'An institution can send a DAP licence key as Authorization: Bearer instead and is billed by invoice. ' +
+      'list_coverage is not priced. Use is under the DAP API terms: https://dap.solutions/terms/api/.',
   });
   const headers = new Headers(response.headers);
   headers.delete('content-length');
@@ -342,7 +251,8 @@ export async function handleMcp(request, env, ctx, overrides) {
   if (licence.status === 'unavailable') return licenceUnavailable({ jsonRpc: true });
 
   const pricing = pricingFor(env, overrides);
-  const on = pricing.status === 'on';
+  // Off means no wallet is set. A wrong setting is not off: it is priced, and refused below.
+  const on = pricing.status !== 'off';
   const now = (overrides && overrides.now) || Date.now;
   const licensed = licence.status === 'valid';
   const text = await readCapped(request, on || licensed ? MAX_BODY_BYTES : Infinity);
@@ -386,16 +296,26 @@ export async function handleMcp(request, env, ctx, overrides) {
     return response;
   }
 
+  const canCharge = pricing.status === 'on';
   const gated = () =>
     pricing.gate.handle(withBody(request, JSON.stringify(message)), (rebuilt) => handleMcpRequest(rebuilt, env));
 
-  // A call no strict reader would run is refused by the gate, never counted.
-  if (call.kind === 'malformed') return gated();
+  // A call no strict reader would run is refused by the gate, never answered.
+  if (call.kind === 'malformed') {
+    return canCharge ? gated() : rpcError(isRpcId(message.id) ? message.id : null, -32600, 'Invalid tools/call request', 400);
+  }
 
-  // A tools/call notification gets no answer from the server, so it is not counted.
+  // A tools/call notification gets no answer from the server, so there is nothing to price.
   if (message.id === undefined || message.id === null) return forward();
 
-  // A caller who sends a payment has chosen to pay, allowance or not.
+  // Payments cannot be taken, so a priced call is refused rather than answered unpaid. /health says why.
+  if (!canCharge) {
+    noteUsage(env, ctx, day, call.tool, 'not_charged');
+    const refused = rpcError(message.id, -32603, 'Payments cannot be taken right now, so this tool is not answering. Nothing was charged. Retry later.', 503);
+    track(env, ctx, call.tool, 'not_charged', refused);
+    return refused;
+  }
+
   if (hasPayment(message)) {
     // A payment that stays valid longer than the claim on it can be held is
     // refused before anything runs, so no claim lapses while its payment could
@@ -423,59 +343,21 @@ export async function handleMcp(request, env, ctx, overrides) {
     return response;
   }
 
-  const scopes = callerScopes(request, pricing.freeCallsPerDay);
-  let hashes;
-  let counts;
-  try {
-    hashes = await Promise.all(scopes.map((scope) => callerHash(pricing.allowanceKey, day, scope.address)));
-    counts = await countCalls(env.DB, day, hashes);
-  } catch (err) {
-    // The count could not be kept. The call is answered free rather than
-    // refused: a light user must not lose an answer to our storage. /health
-    // shows the store as missing (paymentStoreReady).
-    console.error(`Bellwether allowance count failed: ${err && err.message ? err.message : String(err)}`);
-    noteUsage(env, ctx, day, call.tool, 'allowance');
-    const response = await forward();
-    track(env, ctx, call.tool, 'unmetered', response);
-    return response;
-  }
-
-  // Counts hold answered calls only. A call that fails, and a call that is
-  // asked to pay, gives its count back before the reply goes out, so a caller
-  // looping on payment required can never use up its neighbours' allowance.
-  const giveBack = () =>
-    refundCalls(env.DB, day, hashes).catch((err) => {
-      console.error(`Bellwether allowance refund failed: ${err && err.message ? err.message : String(err)}`);
-    });
-
-  if (scopes.every((scope, i) => (counts.get(hashes[i]) || 0) <= scope.limit)) {
-    const response = await forward();
-    if (await failed(response)) {
-      await giveBack();
-      noteUsage(env, ctx, day, call.tool, 'not_charged');
-      track(env, ctx, call.tool, 'not_charged', response);
-    } else {
-      noteUsage(env, ctx, day, call.tool, 'allowance');
-      track(env, ctx, call.tool, 'allowance', response);
-    }
-    return response;
-  }
-
-  await giveBack();
+  // No payment attached: the price, on the first call as on every other.
   noteUsage(env, ctx, day, call.tool, 'challenged');
-  const challenge = await explainAllowance(await gated(), pricing, now());
+  const challenge = await explainPrice(await gated(), pricing);
   track(env, ctx, call.tool, 'challenged', challenge);
   return challenge;
 }
 
 /**
- * A call under a DAP licence. No allowance and no x402: an answered call to a
+ * A call under a DAP licence. No x402: an answered call to a
  * data tool adds one to the licence's count for the day, which the invoice
  * reads, before the answer is released. A payment attached by mistake is
  * removed unread, so nothing is charged twice and the tool never sees it.
  * While the paid tier is on, batches follow its rule, one data call per
  * request, so every count matches one answer; with it off, a batch is
- * answered free like anyone else's.
+ * answered like anyone else's.
  */
 async function licensedCall(request, message, env, ctx, day, licence, on) {
   const send = (msg) => handleMcpRequest(withBody(request, JSON.stringify(msg)), env);

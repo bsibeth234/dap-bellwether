@@ -1,0 +1,11 @@
+{
+  "id": "B25",
+  "description": "a wrong payment setting answers the data tools unpaid, as it did before 25 December 2026",
+  "edits": [
+    {
+      "file": "src/payments.js",
+      "find": "  if (!on || call.kind === 'free') {",
+      "replace": "  if (pricing.status !== 'on' || call.kind === 'free') {"
+    }
+  ]
+}
