@@ -1,8 +1,9 @@
 # DAP Bellwether
 
 A public, read-only MCP connector serving regulatory publications from
-financial regulators in Canada, the US, the UK and the EU. Free for people,
-agents pay per call (positioning set by Brendan, 1 November 2026). A cron job ingests
+financial regulators in Canada, the US, the UK and the EU. Agents pay per call from
+the first call, institutions take a licence (Brendan, 25 December 2026: nothing at
+DAP is free). A cron job ingests
 feeds into Cloudflare D1 and the MCP tools read from D1. Read `README.md` for
 what it does.
 
@@ -25,8 +26,8 @@ what it does.
 | Signing key | `~/.config/mcp-publisher/dap-solutions-key.pem`, mode 600, outside the repo, not recoverable, also held in a password manager |
 | Domain proof | TXT record at the `dap.solutions` apex, starts `v=MCPv1`. The registry re-verifies domain ownership at each login, so removing this record blocks future publishes even though it does not break the existing listing. |
 | Republishing | Bump `version` in `server.json`, then `mcp-publisher login dns`, then `mcp-publisher publish`. The registry rejects a republish at the same version. |
-| Paid tier | `src/pricing.js` and `src/payments.js`. 50 free calls per address per UTC day to the three data tools, then $0.01 USDC on Base through x402 (DAP Agent Payments). Off until the secret `X402_PAY_TO` is set; `/health` reports `payments.status` as off, on, misconfigured or degraded. README, "The paid tier", has the switch-on steps. |
-| JSON API and licences | `src/api.js`, `src/licences.js`, `src/openapi.js`, `scripts/licence.mjs`. `GET /api/search`, `/api/recent`, `/api/change?id=` priced from the first call ($0.01, x402, Bazaar metadata on search and recent); `/api/coverage` free; OpenAPI at `/openapi.json`. Licence keys (`dapk_`) on `/mcp` and `/api` skip the allowance and x402 and are counted per licence per day in `licence_usage_daily` for invoicing. Licences live in their own database, `dap-licences`, bound as `LICENCES` (`npm run db:migrate:licences`); `/health` reports `licences.status`. The licence tables left in the `bellwether` database hold only the self tests run before the move and are kept, unused, as an archive. |
+| Paid tier | `src/pricing.js` and `src/payments.js`. $0.01 USDC on Base through x402 (DAP Agent Payments), from the first call to the three data tools (until 25 December 2026, after 50 calls per address per UTC day). Off until the secret `X402_PAY_TO` is set; `/health` reports `payments.status` as off, on, misconfigured or degraded. README, "The paid tier", has the switch-on steps. |
+| JSON API and licences | `src/api.js`, `src/licences.js`, `src/openapi.js`, `scripts/licence.mjs`. `GET /api/search`, `/api/recent`, `/api/change?id=` priced from the first call ($0.01, x402, Bazaar metadata on search and recent); `/api/coverage` not priced; OpenAPI at `/openapi.json`. Licence keys (`dapk_`) on `/mcp` and `/api` skip x402 and are counted per licence per day in `licence_usage_daily` for invoicing. Licences live in their own database, `dap-licences`, bound as `LICENCES` (`npm run db:migrate:licences`); `/health` reports `licences.status`. The licence tables left in the `bellwether` database hold only the self tests run before the move and are kept, unused, as an archive. |
 | Paid tier switched on | 2026-11-01 about 06:18 UTC, by Brendan running `scripts/switch-on.sh` on his Mac: CDP key checked with the facilitator, tables added, four secrets set, deploy version `61c5dd42-5ff9-4edd-af41-6eeeeec44bc1`, `/health` on, then from his Mac 50 of 50 searches free and call 51 priced at 10000 atomic USDC on Base to `0xa590d98bbee97533bd7dfed19c0a89ffeeeb1384`. Checked again from Chrome: `/health` on with 10 of 10 feeds, and the Claude connector still answers a search free. Off again: `npx wrangler secret delete X402_PAY_TO`. |
 | Source limits and API terms | 2026-11-02. `linkOnly` sources (OSFI, OSC, FCA, FINRA) answer with title, date and link; their stored text is not served or searched (`servable` in `src/sources.js`). FINRA collection is paused because its terms bar commercial use, databases and robots; lift either limit only on the source's written permission. ESMA records carry the notice its legal terms require. `/mcp` and `/api` answers carry a `Link` header to https://dap.solutions/terms/api/, and the MCP instructions, notices and OpenAPI name the same page. |
 | Licences shared with the Compute Market Tracker | 2026-11-01. PR 9 merged by Brendan; Bellwether deployed on `dap-licences` (version `f2702ced-969b-4918-98b3-ec73ef2cb4be`), then the compute agent (dap-solutions-site, version `2936ef7a-9b81-40da-807b-5a5c91328a23`). `node scripts/licence.mjs check` from Brendan's Mac about 16:45 UTC: 9 of 9 PASS (402 without a key and 200 with it on both APIs and both MCP endpoints, 401 after revoke on both, all four calls counted in one usage report; self test licence `lic_409b9687` revoked and kept). First paid compute API call 16:46:23 UTC, Base block 53381118, tx `0xff53100fed54287a8db328d68d33cc397d03ca1fddf8a33f2e990ad318b14cd3`. Coinbase Bazaar at 16:58 UTC lists three DAP endpoints: the Foundry day count, `bellwether.dap.solutions/api/search` and `dap.solutions/compute/api/contracts`. |
@@ -34,6 +35,7 @@ what it does.
 | Price probes and robots.txt | 7 November 2026, from the Cloudflare logs of 6 November: a directory monitor called `/api/change` bare every 30 minutes and got 400, so it never saw a price (165 of 166 calls in 24 hours), and `/robots.txt` answered 404 (125 calls). Now a bare GET (no query string, no `PAYMENT-SIGNATURE`) to a priced endpoint gets the 402 and its Bazaar listing (`isPriceProbe` in `src/api.js`); anything with parameters or a payment is still checked first, so a payment without an id is refused 400 before verification, and a licensed or unpriced bare call is refused 400. `/robots.txt` is open on the custom domain (the API stays crawlable for directories) and `Disallow: /` on workers.dev. 177 tests; mutants B21 to B24 Deny. Deploys the usual way from Brendan's Mac. |
 | llms.txt | 15 November 2026, PR 15. Deployed the same day by the deploy-on-merge pipeline's first run (PR 16, main `61e5fcb`, run 43678891242), version `64d4365a-cf10-43e0-aa9a-d754fae4be7e`; its live check passed on the first attempt: `/llms.txt` 200 `text/plain; charset=utf-8`, `/openapi.json` 200, unpaid `/api/search` 402 asking 10000 on `eip155:8453` to the recorded wallet. `GET /llms.txt` answers `text/plain`: what Bellwether is, how to connect, the four tools, the API routes paid or free, the price, the allowance, the licence path, the terms, the source and the operator. Built per request by `src/llms.js` from `openApiDocument()`, `TOOLS`, `server.json` and `pricingFor(env)`, the same way `/openapi.json` is built, never written by hand. Per request, not at build time, because the allowance and whether the tier is on are runtime settings. With the tier off it states no price. `test/llms.test.mjs` fails if any price or allowance in it differs from the config. The landing page, the README and the API 404 link it next to `/openapi.json`; the 402 challenge and its `Link` header are unchanged. 185 tests. |
 | Deploy on merge | 15 November 2026. `.github/workflows/deploy.yml`, the same shape as dap-solutions-site's pipeline. Job `test` on every pull request and push (`npm ci`, `npm run build:bazaar -- --feeds`, `npm test`, a bundle check; no secret). On a push to `main` after `test` passes: `deploy` reads the live version (the rollback target), checks the tested examples, then `wrangler deploy --tag <sha>`; then `live-check` runs `scripts/live-check.mjs` (`/llms.txt` 200 `text/plain`, `/openapi.json` 200, bare `GET /api/search` 402 asking 10000 on `eip155:8453` to `0xa590d98bbee97533bd7dfed19c0a89ffeeeb1384`) and on a failure runs `wrangler rollback` to that version and fails the run. One deploy at a time, never cancelled. Secret `CLOUDFLARE_API_TOKEN` (Brendan, 15 November 2026), on wrangler steps only; `CLOUDFLARE_ACCOUNT_ID` optional. Actions pinned to commits. `test/pipeline.test.mjs` and `test/live-check.test.mjs`; 199 tests. Rollback by hand: `npx wrangler rollback --message "..."`. |
+| Priced from the first call | 25 December 2026 (Brendan: "Nothing at DAP is free. Every paid tool should charge from the first call."). The allowance of 50 calls per address per UTC day is gone, and with it the hashed address counts. The live check also makes one unpaid `tools/call` on `/mcp` and fails unless the first is answered with the price. No word served says free or names an allowance, but for ESMA's own notice about its own website (a test holds it). `server.json` 1.3.0: republish it after the deploy, since the registry's 1.1.0 entry still says "Free for people". It goes live back to back with dap-solutions-site pull request 270, which states the same price. 198 tests; mutants B1 to B28 all Deny. DAP's own callers need a licence key from that moment: the weekly Compute sense run (Actions secret `DAP_LICENCE_KEY`) and TIM's sensing. |
 | Dependency triage | 15 November 2026. `npm audit` showed 6 (2 moderate, 4 high). wrangler pinned to 4.155.0 (was ^4.0.0, resolved 4.114.0), which brings miniflare 5.20261023.2-beta, undici 7.30.1 and sharp 0.35.5; ajv 8.20.0 (was 8.17.1). All dev and build only: the Worker bundle (`wrangler deploy --dry-run --metafile`) holds only zod, fast-xml-parser and strnum from npm, and was byte identical before and after. Left open: fast-xml-parser 4.5.7 (GHSA-gh4j-gqv2-49f6, XMLBuilder, never called; GHSA-474x-hrwr-fgx4, stop nodes, none configured), which the parser reads only on the cron, never from a request. Its fix is 5.x, a major change to the code that builds records, so it waits for a pull request that compares v4 and v5 output on the live feeds. |
 
 ## The corrected endpoints
@@ -128,24 +130,29 @@ Two failures were ours rather than the regulators':
   `--experimental-transform-types` flag that once allowed them (found on
   Brendan's Mac, 1 November 2026). Wrangler bundles the same files with
   esbuild, so tests and the Worker read one source. Node 22.5 or later.
-- **A bad payment setting fails open.** The paid tier stays off and `/health`
-  names the setting. This is a public information service: a mistake should
-  cost revenue, never a light user's answer. A facilitator outage during a
-  paid call is different: that call gets a 503 and no free answer.
+- **A bad payment setting fails closed, since 25 December 2026.** The data
+  tools and the priced API answer 503, nothing is charged, and `/health` names
+  the setting, as the Foundry edge does. It failed open before. Off is
+  different: with no wallet set, as in a copy run by someone else, no call asks
+  for payment.
+- **`ALLOWANCE_KEY` keeps its name.** It hashes payment claims. Renaming it
+  would mean entering the secret again. The `allowance_counts` table stays,
+  empty: the cron deletes whatever the old daily allowance left in it.
 - **Claude's tool calls come from Anthropic's published outbound range,
   160.79.104.0/21.** Measured 2026-10-25 to 2026-11-01: 681 `Claude-User`
-  requests from 59 addresses, at most 40 per address in the week, so a per
-  address allowance does not pool Claude users into one count.
+  requests from 59 addresses, at most 40 per address in the week. Claude
+  cannot pay with x402, so since 25 December 2026 those calls are answered with
+  the price; only `list_coverage` answers.
 
 - **The API is priced by the gate's own price list.** `src/api.js` routes on
   the canonical path and refuses (500) any priced endpoint the gate would not
-  price, so no spelling of a path can be answered free. Bad parameters are
+  price, so no spelling of a path can be answered unpaid. Bad parameters are
   refused with 400 before any payment is asked for.
 - **A DAP key that is wrong answers 401 on `/mcp` and the priced API, it
   never falls back.** Any header
   mentioning `dapk_` is a licence attempt and must be exactly `Bearer <key>`
   or a bare `X-API-Key`; any other Authorization header is ignored and the
-  free or paid rails apply as before. A licensed answer is counted before it
+  call is priced as any other. A licensed answer is counted before it
   is released, or withheld with 503.
 - **`dap-licences` holds the licences for all of DAP, and nothing else.**
   Bellwether and the Compute Market Tracker agent (dap-solutions-site,

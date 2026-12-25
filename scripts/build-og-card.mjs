@@ -61,7 +61,7 @@ h1{margin-top:18px;font-family:"Raleway";font-weight:300;font-size:58px;line-hei
 <div class="copy">
 <p class="name">DAP Bellwether</p>
 <h1>Regulator updates from four jurisdictions, in one feed.</h1>
-<p class="line">Free for people. Agents pay per call.</p>
+<p class="line">Agents pay per call. Institutions take a licence.</p>
 <p class="url">bellwether.dap.solutions</p>
 </div></div></div></body></html>`;
 

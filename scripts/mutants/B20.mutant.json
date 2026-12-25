@@ -1,6 +1,6 @@
 {
   "id": "B20",
-  "description": "the challenge past the allowance not recorded on MCP",
+  "description": "the price asked of an unpaid MCP call not recorded",
   "edits": [
     {
       "file": "src/payments.js",

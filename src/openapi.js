@@ -101,7 +101,7 @@ export function openApiDocument() {
       summary: 'Publications from financial regulators in Canada, the US, the UK and the EU, as JSON.',
       description:
         'The records behind the DAP Bellwether connector, for agents and systems that call HTTP rather than MCP. ' +
-        'The same records are free for people through the connector at https://bellwether.dap.solutions/mcp. ' +
+        'The same records answer over MCP at https://bellwether.dap.solutions/mcp, at the same price. ' +
         `${PAYMENT} This is a public information service. It is not legal or compliance advice.`,
       termsOfService: 'https://dap.solutions/terms/api/',
       contact: { name: 'Dartmouth Advisory Partners', email: 'bsibeth@dap.solutions', url: ORIGIN },
@@ -193,7 +193,7 @@ export function openApiDocument() {
       '/api/coverage': {
         get: {
           operationId: 'listCoverage',
-          summary: 'Every regulator and feed monitored, and how fresh each one is. Free.',
+          summary: 'Every regulator and feed monitored, and how fresh each one is. Not priced.',
           security: [{}],
           responses: { '200': { description: 'Coverage.', content: { 'application/json': { schema: { type: 'object' } } } } },
         },

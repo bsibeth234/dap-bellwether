@@ -4,14 +4,15 @@
  * the 402 every priced call returns (pricing.js), and the OpenAPI file (openapi.js) all read these lines, so
  * they cannot disagree. Detail an agent needs to build a call lives in each input schema (tools.js).
  *
- * MCP lines name the daily allowance: 50 calls per caller each UTC day to the three data tools, then $0.01.
- * A test holds that number to FREE_CALLS_PER_DAY in wrangler.toml. API lines are priced from the first
- * call, as the API is. The same pattern as the Compute Market Tracker (dap-solutions-site,
+ * MCP lines and API lines state the same price, asked from the first call. list_coverage is not priced and
+ * says so. The same pattern as the Compute Market Tracker (dap-solutions-site,
  * workers/compute-agent/src/descriptions.js).
  */
 
-export const MCP_PRICE = 'Free for 50 calls per caller each UTC day, then $0.01 USDC on Base per call via x402.';
+export const MCP_PRICE = '$0.01 USDC on Base per call via x402. A call that fails is never charged.';
 export const API_PRICE = '$0.01 USDC on Base per call via x402. A refused request is never charged.';
+/** What the one tool with no price says instead of one. */
+export const NOT_PRICED = 'Not priced.';
 
 /** When to use each tool, then the job it does. */
 const JOBS = {
@@ -40,11 +41,11 @@ export function jobOf(name) {
   return job.join(' ');
 }
 
-/** The MCP description of a tool. list_coverage is always free. */
+/** The MCP description of a tool. list_coverage is not priced. */
 export function describe(name) {
   const job = JOBS[name];
   if (!job) throw new Error(`No description for ${name}`);
-  return `${job.join(' ')} ${name === 'list_coverage' ? 'Always free.' : MCP_PRICE}`;
+  return `${job.join(' ')} ${name === 'list_coverage' ? NOT_PRICED : MCP_PRICE}`;
 }
 
 /** The description a priced API endpoint carries in its 402 and its OpenAPI entry, by the tool it answers as. */

@@ -1,18 +1,19 @@
 /**
  * Pricing: whether the paid tier is on, and the gate that charges for it.
  *
- * The three data tools are free for a daily allowance per caller. Past the
- * allowance each call costs one cent in USDC, paid per call with x402 through
- * DAP Agent Payments. list_coverage is always free, and so are initialize,
- * tools/list and every other protocol message.
+ * The three data tools cost one cent a call in USDC from the first call, paid
+ * with x402 through DAP Agent Payments, the same as the JSON API (Brendan, 25
+ * December 2026; until then the first 50 calls a day of each caller were not
+ * charged). list_coverage is not priced, and neither are initialize, tools/list
+ * and every other protocol message.
  *
- * The paid tier is off until X402_PAY_TO is set, so deploying this code changes
- * nothing for anyone. Switching it on is setting the secrets, not a code change.
+ * The paid tier is off until X402_PAY_TO is set, which is how a copy of this
+ * code run by someone else behaves.
  *
  * A setting that is present but wrong (a missing CDP key, a bad address, no
- * allowance key) leaves the tier off and says why on /health. That fails open,
- * on purpose: this is a public information service, and a bad setting should
- * cost us revenue, never cost a light user their answer.
+ * claim key) fails closed, as the Foundry edge does: the data tools and the
+ * priced API answer 503 and /health says why. A service that cannot charge
+ * never answers a priced call instead.
  *
  * The payment code in ./x402 is the DAP Agent Payments library, vendored from
  * dap-foundry (see ./x402/VENDORED.md), so Bellwether charges exactly the way
@@ -27,28 +28,22 @@ import { d1ReplayGuard } from './claims.js';
 import { describeApi } from './descriptions.js';
 import EXAMPLES from './bazaar-examples.json' with { type: 'json' };
 
-/** The tools the allowance counts. Everything else is free. */
+/** The priced tools. Every other tool and message is not priced. */
 export const METERED_TOOLS = Object.freeze([
   'search_regulatory_changes',
   'recent_regulatory_changes',
   'get_regulatory_change',
 ]);
 
-/** Price per call past the allowance, in US dollars, settled in USDC. */
+/** Price per call, from the first call, in US dollars, settled in USDC. */
 export const PRICE = '$0.01';
 
-/** Calls per caller per UTC day before a metered tool asks for payment. */
-export const DEFAULT_FREE_CALLS_PER_DAY = 50;
-
 /**
- * An IPv6 caller is counted per /64, and every /64 in a /48 also shares a
- * ceiling of this many allowances, so a holder of a /56 or a /48 cannot rotate
- * addresses into thousands of free allowances.
+ * The key payment claims are hashed with (claims.js) needs a real secret.
+ * Shorter than this and it is refused. The secret keeps the name it was stored
+ * under, ALLOWANCE_KEY, so nothing has to be entered again.
  */
-export const NETWORK_ALLOWANCE_MULTIPLE = 10;
-
-/** The keyed hash needs a real secret. Shorter than this and it is refused. */
-const MIN_ALLOWANCE_KEY_LENGTH = 32;
+const MIN_CLAIM_KEY_LENGTH = 32;
 
 /** Shown to paying agents and to x402 directories. */
 const SERVICE = {
@@ -97,10 +92,9 @@ function meteredTools() {
 }
 
 /**
- * The JSON API for agents. Priced from the first call: there is no free
- * allowance here, because people use the connector and agents that call an API
- * can pay. That is also what lets agent directories list it: they index an
- * endpoint by calling it and expecting the price. /api/coverage is free.
+ * The JSON API for agents. Priced from the first call, which is also what lets
+ * agent directories list it: they index an endpoint by calling it and expecting
+ * the price. /api/coverage is not priced.
  */
 export const API_ENDPOINTS = Object.freeze([
   { name: 'search', path: '/api/search', tool: 'search_regulatory_changes' },
@@ -186,13 +180,6 @@ function apiRoutes() {
   });
 }
 
-function readFreeCalls(raw) {
-  if (raw === undefined || raw === null || String(raw).trim() === '') return DEFAULT_FREE_CALLS_PER_DAY;
-  const text = String(raw).trim();
-  if (!/^\d{1,6}$/.test(text)) return null;
-  return Number(text);
-}
-
 function networkLabel(env) {
   const first = String(env.X402_NETWORKS || 'eip155:84532').split(',')[0].trim();
   try {
@@ -212,7 +199,6 @@ const SETTINGS = [
   'CDP_API_KEY_ID',
   'CDP_API_KEY_SECRET',
   'ALLOWANCE_KEY',
-  'FREE_CALLS_PER_DAY',
 ];
 
 /**
@@ -230,9 +216,8 @@ let cached = { fingerprint: null, state: OFF };
  *   Tests inject a facilitator and a clock. Production passes nothing, and the
  *   facilitator is built from the settings.
  * @returns {{ status: 'off' } |
- *           { status: 'misconfigured', reason: string } |
- *           { status: 'on', gate: object, freeCallsPerDay: number, price: string,
- *             network: { id: string, label: string }, allowanceKey: string }}
+ *           { status: 'misconfigured', reason: string, price: string, network: { id: string, label: string } } |
+ *           { status: 'on', gate: object, price: string, network: { id: string, label: string } }}
  */
 export function pricingFor(env, overrides) {
   if (!env || typeof env !== 'object') return OFF;
@@ -241,7 +226,7 @@ export function pricingFor(env, overrides) {
   if (cached.fingerprint === fingerprint) return cached.state;
   const state = build(env);
   cached = { fingerprint, state };
-  if (state.status === 'misconfigured') console.error(`Bellwether paid tier is off: ${state.reason}`);
+  if (state.status === 'misconfigured') console.error(`Bellwether cannot take payments, so priced calls answer 503: ${state.reason}`);
   return state;
 }
 
@@ -249,16 +234,11 @@ function build(env, overrides) {
   const payTo = typeof env.X402_PAY_TO === 'string' ? env.X402_PAY_TO.trim() : '';
   if (!payTo) return OFF;
 
-  const freeCallsPerDay = readFreeCalls(env.FREE_CALLS_PER_DAY);
-  if (freeCallsPerDay === null) {
-    return { status: 'misconfigured', reason: 'FREE_CALLS_PER_DAY must be a whole number.' };
-  }
-  const allowanceKey = typeof env.ALLOWANCE_KEY === 'string' ? env.ALLOWANCE_KEY : '';
-  if (allowanceKey.length < MIN_ALLOWANCE_KEY_LENGTH) {
-    return {
-      status: 'misconfigured',
-      reason: `ALLOWANCE_KEY must be set, at least ${MIN_ALLOWANCE_KEY_LENGTH} characters.`,
-    };
+  const claimKey = typeof env.ALLOWANCE_KEY === 'string' ? env.ALLOWANCE_KEY : '';
+  // A wrong setting still states the price, because the calls it refuses are priced.
+  const misconfigured = (reason) => ({ status: 'misconfigured', reason, price: PRICE, network: networkLabel(env) });
+  if (claimKey.length < MIN_CLAIM_KEY_LENGTH) {
+    return misconfigured(`ALLOWANCE_KEY must be set, at least ${MIN_CLAIM_KEY_LENGTH} characters.`);
   }
 
   // acceptPending: when the facilitator reports the transfer sent but not yet
@@ -272,7 +252,7 @@ function build(env, overrides) {
     routes: apiRoutes(),
     mcp: { path: '/mcp', tools: meteredTools() },
     docsUrl: 'https://bellwether.dap.solutions/openapi.json',
-    replayGuard: d1ReplayGuard(() => env.DB, allowanceKey, now),
+    replayGuard: d1ReplayGuard(() => env.DB, claimKey, now),
     acceptPending: true,
   };
   let gate;
@@ -294,16 +274,14 @@ function build(env, overrides) {
       });
     }
   } catch (err) {
-    return { status: 'misconfigured', reason: err && err.message ? err.message : String(err) };
+    return misconfigured(err && err.message ? err.message : String(err));
   }
 
   return {
     status: 'on',
     gate,
-    freeCallsPerDay,
     price: PRICE,
     network: networkLabel(env),
-    allowanceKey,
   };
 }
 
@@ -312,28 +290,26 @@ function build(env, overrides) {
  * never a key, never the wallet.
  */
 export function pricingSummary(pricing) {
-  if (pricing.status === 'on') {
-    return {
-      status: 'on',
-      freeCallsPerDay: pricing.freeCallsPerDay,
-      price: pricing.price,
-      currency: 'USDC',
-      network: pricing.network.id,
-      networkLabel: pricing.network.label,
-      meteredTools: [...METERED_TOOLS],
-    };
-  }
-  if (pricing.status === 'misconfigured') return { status: 'misconfigured', reason: pricing.reason };
-  return { status: 'off' };
+  if (pricing.status === 'off') return { status: 'off' };
+  return {
+    status: pricing.status,
+    ...(pricing.status === 'misconfigured' ? { reason: pricing.reason } : {}),
+    price: pricing.price,
+    pricedFrom: 'the first call',
+    currency: 'USDC',
+    network: pricing.network.id,
+    networkLabel: pricing.network.label,
+    meteredTools: [...METERED_TOOLS],
+  };
 }
 
-/** The sentence agents read in the MCP instructions while the paid tier is on. */
+/** The sentences agents read in the MCP instructions unless the paid tier is off. */
 export function pricingInstructions(pricing) {
-  if (pricing.status !== 'on') return '';
+  if (pricing.status === 'off') return '';
   return [
-    `${METERED_TOOLS.join(', ').replace(/, ([^,]*)$/, ' and $1')} are free for ${pricing.freeCallsPerDay} calls per caller each UTC day.`,
-    `After that each call costs ${pricing.price} in USDC on ${pricing.network.label}, paid per call with x402.`,
-    'A client that cannot pay gets a payment required result until the allowance resets at 00:00 UTC.',
-    'A call that fails is never charged and does not count against the allowance. list_coverage is always free.',
+    `${METERED_TOOLS.join(', ').replace(/, ([^,]*)$/, ' and $1')} cost ${pricing.price} a call in USDC on ${pricing.network.label} from the first call, paid with x402.`,
+    'A client that cannot pay gets a payment required result with the price, not an answer.',
+    'An institution sends its DAP licence key as Authorization: Bearer instead and is billed by invoice.',
+    'A call that fails is never charged. list_coverage is not priced.',
   ].join(' ');
 }

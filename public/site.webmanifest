@@ -1,7 +1,7 @@
 {
   "name": "DAP Bellwether",
   "short_name": "Bellwether",
-  "description": "A regulatory change feed for financial regulators in Canada, the United States, the United Kingdom and the European Union. Free for people, agents pay per call.",
+  "description": "A regulatory change feed for financial regulators in Canada, the United States, the United Kingdom and the European Union. Agents pay per call. Institutions take a licence.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

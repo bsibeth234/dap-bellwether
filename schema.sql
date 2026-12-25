@@ -62,14 +62,13 @@ CREATE TABLE IF NOT EXISTS ingest_runs (
 
 CREATE INDEX IF NOT EXISTS idx_ingest_runs_started ON ingest_runs (started_at DESC);
 
--- The free daily allowance. One row per caller per UTC day, while the paid
--- tier is on. caller is a keyed one-way hash of the network address, bound to
--- the day, so it cannot be reversed without the key and no two days link. The
--- address itself and the query are never written. Rows from a day that has
--- ended are deleted by the next scheduled run.
+-- Retired. The old daily allowance kept one row per caller per UTC day here, a
+-- keyed one-way hash of the network address. Every call is priced now, so
+-- nothing writes to it, and each scheduled run deletes whatever is left. The
+-- table stays, empty, so that run always finds it.
 CREATE TABLE IF NOT EXISTS allowance_counts (
   day    TEXT NOT NULL,                  -- YYYY-MM-DD, UTC
-  caller TEXT NOT NULL,                  -- keyed hash, see src/payments.js
+  caller TEXT NOT NULL,
   calls  INTEGER NOT NULL,
   PRIMARY KEY (day, caller)
 ) WITHOUT ROWID;
@@ -77,7 +76,8 @@ CREATE TABLE IF NOT EXISTS allowance_counts (
 -- What the tools are actually used for: a daily total per tool and outcome,
 -- with no caller attached. tool is an MCP tool name, or api:search,
 -- api:recent or api:change for the JSON API. outcome is unmetered,
--- allowance, challenged, paid, licensed or not_charged.
+-- challenged, paid, licensed or not_charged; allowance on days before every
+-- call was priced.
 CREATE TABLE IF NOT EXISTS tool_usage_daily (
   day     TEXT NOT NULL,                 -- YYYY-MM-DD, UTC
   tool    TEXT NOT NULL,

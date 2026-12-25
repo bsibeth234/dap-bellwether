@@ -1,0 +1,11 @@
+{
+  "id": "B28",
+  "description": "the scheduled run leaves a day of the old address counts behind",
+  "edits": [
+    {
+      "file": "src/payments.js",
+      "find": "'DELETE FROM allowance_counts'",
+      "replace": "'DELETE FROM allowance_counts WHERE day < (SELECT max(day) FROM allowance_counts)'"
+    }
+  ]
+}

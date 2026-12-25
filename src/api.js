@@ -5,7 +5,7 @@
  *   GET /api/search        priced from the first call
  *   GET /api/recent        priced from the first call
  *   GET /api/change?id=    priced from the first call
- *   GET /api/coverage      free
+ *   GET /api/coverage      not priced
  *
  * Three ways to be answered, checked in this order:
  *   a bad request        400, before any payment is asked for, never charged
@@ -76,7 +76,7 @@ export function resolveEndpoint(canonical) {
  * Whether the gate's price list covers this canonical path, by the gate's own
  * rule: an exact path, or a wildcard prefix (which also covers the bare
  * directory). A priced endpoint the gate would not price is refused, never
- * answered free.
+ * answered unpaid.
  */
 export function pricedByGate(gateRoutes, canonical) {
   return gateRoutes.some(({ path }) => {
@@ -238,7 +238,7 @@ async function answer(endpoint, params, env) {
   return json({ count: rows.length, records: rows.map(record), coverage_note: COVERAGE_NOTE, notice: NOTICE });
 }
 
-/** What is monitored and how fresh it is. Free, always. */
+/** What is monitored and how fresh it is. Not priced. */
 export async function coverage(env) {
   const [health, total, lastRun] = await Promise.all([getSourceHealth(env.DB), countChanges(env.DB), lastIngestRun(env.DB)]);
   return {
@@ -403,6 +403,11 @@ export async function handleApi(request, env, ctx, overrides) {
   if (pricing.status !== 'on') {
     // With the paid tier off, nothing is charged anywhere, so there is no price to show a probe.
     if (method === 'GET' && refusal !== null) return answered(badRequest(refusal));
+    // A wrong setting is not off: the endpoint is priced and cannot charge, so it refuses. /health says why.
+    if (method === 'GET' && pricing.status !== 'off') {
+      note(env, ctx, day, tool, 'not_charged');
+      return answered(json({ error: 'payments_unavailable', message: 'Payments cannot be taken right now, so this endpoint is not answering. Nothing was charged. Retry later.' }, 503, { 'Retry-After': '300' }));
+    }
     if (method === 'GET') {
       note(env, ctx, day, tool, 'unmetered');
       try {

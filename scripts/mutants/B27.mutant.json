@@ -1,0 +1,11 @@
+{
+  "id": "B27",
+  "description": "the coverage tool says it is free again",
+  "edits": [
+    {
+      "file": "src/descriptions.js",
+      "find": "export const NOT_PRICED = 'Not priced.';",
+      "replace": "export const NOT_PRICED = 'Always free.';"
+    }
+  ]
+}

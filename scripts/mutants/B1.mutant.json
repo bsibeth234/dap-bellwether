@@ -4,8 +4,8 @@
   "edits": [
     {
       "file": "src/descriptions.js",
-      "find": "return `${job.join(' ')} ${name === 'list_coverage' ? 'Always free.' : MCP_PRICE}`;",
-      "replace": "return `${job.join(' ')}${name === 'list_coverage' ? ' Always free.' : ''}`;"
+      "find": "return `${job.join(' ')} ${name === 'list_coverage' ? NOT_PRICED : MCP_PRICE}`;",
+      "replace": "return `${job.join(' ')}${name === 'list_coverage' ? ` ${NOT_PRICED}` : ''}`;"
     }
   ]
 }

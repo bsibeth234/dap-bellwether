@@ -309,7 +309,7 @@ test('the first screen says four things: name, headline, line and one action', a
 
   assert.match(first, /<p class="meta one-name">DAP Bellwether<\/p>/);
   assert.match(first, /<h1 id="page-title" class="disp one-title">Regulator updates from four jurisdictions, in one feed\.<\/h1>/);
-  assert.match(first, /<p class="one-line">Free\. No account, no key\.<\/p>/, 'free while the paid tier is off');
+  assert.match(first, /<p class="one-line">No account, no key\.<\/p>/, 'no price while the paid tier is off');
   assert.equal((first.match(/class="btn/g) || []).length, 1, 'one action');
   assert.match(first, /<a class="btn one-cta" href="#add">Add it to Claude/);
   assert.match(first, /srcset="\/media\/bellwether-960\.webp 960w, \/media\/bellwether-1440\.webp 1440w, \/media\/bellwether-1920\.webp 1920w"/);

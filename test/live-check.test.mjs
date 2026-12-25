@@ -8,7 +8,7 @@ import { TestD1 } from './d1-shim.mjs';
 import worker from '../src/index.js';
 import { PRICE } from '../src/pricing.js';
 import { encodeHeader, decodeHeader } from '../src/x402/codec.ts';
-import { EXPECTED, PAID_ROUTE, challengeMatches, checkLive, checkOnce, report } from '../scripts/live-check.mjs';
+import { EXPECTED, PAID_ROUTE, PAID_TOOL, challengeMatches, checkLive, checkOnce, report } from '../scripts/live-check.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'https://bellwether.dap.solutions';
@@ -19,7 +19,6 @@ function production(extra = {}) {
     DB: new TestD1(),
     X402_PAY_TO: EXPECTED.payTo,
     X402_NETWORKS: 'eip155:8453',
-    FREE_CALLS_PER_DAY: '50',
     ALLOWANCE_KEY: 'k'.repeat(64),
     CDP_API_KEY_ID: 'test-key-id',
     CDP_API_KEY_SECRET: 's'.repeat(88),
@@ -48,7 +47,7 @@ async function withOption(response, change) {
 test('the live check passes against the Worker this code builds, with the production settings', async () => {
   const outcome = await checkLive(ORIGIN, { fetch: workerFetch(production()), attempts: 1, waitMs: 0 });
   assert.equal(outcome.ok, true, report(ORIGIN, outcome));
-  assert.deepEqual(outcome.results.map((r) => r.ok), [true, true, true]);
+  assert.deepEqual(outcome.results.map((r) => r.ok), [true, true, true, true]);
   assert.match(outcome.results[2].detail, /^10000 on eip155:8453 to 0xa590d98bbee97533bd7dfed19c0a89ffeeeb1384$/);
 });
 
@@ -108,7 +107,7 @@ test('the live check fails when /llms.txt or /openapi.json is missing or wrong',
   const down = async () => {
     throw new Error('connect ECONNREFUSED');
   };
-  assert.deepEqual((await checkOnce(ORIGIN, { fetch: down })).map((r) => r.ok), [false, false, false]);
+  assert.deepEqual((await checkOnce(ORIGIN, { fetch: down })).map((r) => r.ok), [false, false, false, false]);
 });
 
 test('the live check retries while the edge still serves the previous version, then gives up', async () => {
@@ -128,4 +127,21 @@ test('the live check retries while the edge still serves the previous version, t
   const table = report(ORIGIN, failed);
   assert.match(table, /FAIL/);
   assert.ok(!/[\u2013\u2014]/.test(table), 'no en or em dash');
+});
+
+test('the live check fails when the first call on /mcp is answered, or asks another price', async () => {
+  const answered = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'a record' }] } });
+  const cases = {
+    'an answer with no price': () => new Response(answered, { headers: { 'Content-Type': 'application/json' } }),
+    'another price': async (r) => {
+      const body = await r.json();
+      body.result.structuredContent.accepts[0].amount = '20000';
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const results = await checkOnce(ORIGIN, { fetch: workerFetch(production(), (path, r) => (path === '/mcp' ? change(r) : r)) });
+    assert.deepEqual(results.map((r) => r.ok), [true, true, true, false], name);
+    assert.ok(results[3].name.includes(PAID_TOOL));
+  }
 });

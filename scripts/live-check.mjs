@@ -4,11 +4,13 @@
  *
  *   node scripts/live-check.mjs https://bellwether.dap.solutions
  *
- * Three things, read over plain HTTPS, nothing paid and nothing sent but GETs:
+ * Four things, read over plain HTTPS, nothing paid:
  *   /llms.txt        200, text/plain
  *   /openapi.json    200, an OpenAPI 3.1 document
  *   /api/search      a bare GET, which asks only the price (isPriceProbe in src/api.js): 402, and its
  *                    PAYMENT-REQUIRED challenge asks exactly what it asked on 1 November 2026
+ *   /mcp             one tools/call of search_regulatory_changes with no payment, the first this caller
+ *                    makes: the answer is the same price, never records
  *
  * The challenge expected is the one recorded when the paid tier was switched on (CLAUDE.md, "Paid tier switched
  * on", 1 November 2026): 10000 atomic USDC, on eip155:8453 (Base), to the DAP wallet. It is written here, not
@@ -30,6 +32,9 @@ export const EXPECTED = Object.freeze({
 
 /** The priced route the challenge is read from: listed by the gate, and indexed by the Coinbase Bazaar. */
 export const PAID_ROUTE = '/api/search';
+
+/** The priced tool the first call goes to on /mcp. */
+export const PAID_TOOL = 'search_regulatory_changes';
 
 /** The x402 challenge in a 402, from its PAYMENT-REQUIRED header (base64 JSON). */
 export function readChallenge(response) {
@@ -61,7 +66,7 @@ export function challengeMatches(challenge, expected = EXPECTED) {
 }
 
 /**
- * One pass over the three checks.
+ * One pass over the four checks.
  *
  * @param {string} origin  for example https://bellwether.dap.solutions
  * @param {{ fetch?: typeof fetch, expected?: typeof EXPECTED }} [options]
@@ -106,6 +111,17 @@ export async function checkOnce(origin, options = {}) {
     const { challenge, error } = readChallenge(r);
     if (error) return { ok: false, detail: error };
     return challengeMatches(challenge, expected);
+  });
+
+  await attempt(`the first unpaid ${PAID_TOOL} on /mcp asks for payment`, async () => {
+    const r = await get(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: PAID_TOOL, arguments: { query: 'capital', limit: 1 } } }),
+    });
+    const result = (await r.json()).result || {};
+    if (result.isError !== true || !result.structuredContent) return { ok: false, detail: `${r.status}, answered without a price` };
+    return challengeMatches(result.structuredContent, expected);
   });
 
   return results;
