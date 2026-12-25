@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 import worker, { isFallbackHost } from '../src/index.js';
 import { renderLanding, renderConnectorNotice } from '../src/landing.js';
@@ -179,11 +180,11 @@ test('the head declares the social card metadata', async () => {
   const body = await (await get('/')).text();
 
   assert.ok(
-    body.includes(`<meta property="og:image" content="${ORIGIN}/og.jpg">`),
+    body.includes(`<meta property="og:image" content="${ORIGIN}/og.jpg?v=2027">`),
     'og:image must be an absolute URL on the origin the page was served from'
   );
   assert.match(body, /<meta name="twitter:card" content="summary_large_image">/);
-  assert.ok(body.includes(`<meta name="twitter:image" content="${ORIGIN}/og.jpg">`));
+  assert.ok(body.includes(`<meta name="twitter:image" content="${ORIGIN}/og.jpg?v=2027">`));
 
   // og:url names the address the card should point at, which is a claim about
   // the service rather than about the host that answered. It follows the
@@ -196,7 +197,7 @@ test('the head declares the social card metadata', async () => {
   const onFallback = await (await get('/', 'https://dap-bellwether.dap-solutions.workers.dev')).text();
   assert.ok(onFallback.includes(canonical), 'og:url must not follow the fallback host');
   assert.ok(
-    onFallback.includes('<meta property="og:image" content="https://dap-bellwether.dap-solutions.workers.dev/og.jpg">'),
+    onFallback.includes('<meta property="og:image" content="https://dap-bellwether.dap-solutions.workers.dev/og.jpg?v=2027">'),
     'the card image is still served by whichever host answered'
   );
 
@@ -244,6 +245,8 @@ test('icons, manifest and fonts are served with types and long cache headers', a
     ['/media/bellwether-960.webp', 'image/webp'],
     ['/media/bellwether-1920.webp', 'image/webp'],
     ['/brand/dap-logo-horizontal-carbon.svg', 'image/svg+xml'],
+    ['/brand/2027/dap-logo-horizontal-carbon.svg', 'image/svg+xml'],
+    ['/og.jpg?v=2027', 'image/jpeg'],
   ];
 
   for (const [path, type] of expected) {
@@ -325,16 +328,23 @@ test('the headline counts jurisdictions from the registry', async () => {
   assert.ok(body.includes(`Regulator updates from ${words[count]} jurisdictions, in one feed.`));
 });
 
-test('the page wears the 2026 brand, not the superseded Section one', async () => {
+test('the page wears the 2027 logo, and nothing of the superseded Section brand', async () => {
   for (const html of [await (await get('/')).text(), renderConnectorNotice(ORIGIN)]) {
     assert.ok(!/Hanken/i.test(html), 'no Hanken Grotesk');
     assert.ok(!/#F1F1ED/i.test(html), 'no Section paper');
     assert.ok(!/repeating-linear-gradient/.test(html), 'no blueprint grid');
-    assert.ok(html.includes('/brand/dap-logo-horizontal-carbon.svg'), 'the supplied DAP lockup');
+    assert.ok(html.includes('<img src="/brand/2027/dap-logo-horizontal-carbon.svg" width="200" height="35"'), 'the supplied DAP lockup, in its own shape');
+    assert.ok(!html.includes('"/brand/dap-logo-horizontal-carbon.svg'), 'the 2026 logo is on no page');
     assert.ok(/fonts\/Raleway-300\.woff2/.test(html) && /fonts\/Archivo-400\.woff2/.test(html));
     assert.ok(!/fonts\.googleapis|fonts\.gstatic/.test(html), 'fonts are self hosted');
     assert.doesNotMatch(html, /[\u2013\u2014]/);
   }
+});
+
+test('the served logo is the 2027 kit file, byte for byte', async () => {
+  // brand/kit-2027 in dap-solutions-site, 01-Logos/SVG. Never edited here: a new logo is a new file and a new hash.
+  const bytes = new Uint8Array(await (await get('/brand/2027/dap-logo-horizontal-carbon.svg')).arrayBuffer());
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), '790312cb92656172232e787958daba4ca7b99ec1b9380ecba20773ca0d4560a4');
 });
 
 test('robots.txt is open on the custom domain and closed on the workers.dev fallback', async () => {

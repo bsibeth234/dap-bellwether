@@ -10,7 +10,7 @@
  * Needs Playwright with Chromium (npx playwright install chromium). The output
  * is committed, so nobody needs this to deploy.
  *
- * DAP 2026 brand, one-screen language: the Bellwether photograph under a flat
+ * The 2027 DAP logo over the one-screen language: the Bellwether photograph under a flat
  * carbon scrim, the name in JetBrains Mono, the product line in Raleway Light,
  * the positioning in Archivo. The photograph's own vermilion line is the card's
  * one red line, so nothing else on it is vermilion.
@@ -57,7 +57,7 @@ h1{margin-top:18px;font-family:"Raleway";font-weight:300;font-size:58px;line-hei
 <img class="photo" src="data:image/webp;base64,${b64('media/bellwether-1440.webp')}" alt="">
 <div class="scrim"></div>
 <div class="inner">
-<img class="logo" src="data:image/svg+xml;base64,${b64('brand/dap-logo-horizontal-carbon.svg')}" alt="">
+<img class="logo" src="data:image/svg+xml;base64,${b64('brand/2027/dap-logo-horizontal-carbon.svg')}" alt="">
 <div class="copy">
 <p class="name">DAP Bellwether</p>
 <h1>Regulator updates from four jurisdictions, in one feed.</h1>
