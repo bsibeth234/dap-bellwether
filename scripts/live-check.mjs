@@ -4,13 +4,15 @@
  *
  *   node scripts/live-check.mjs https://bellwether.dap.solutions
  *
- * Four things, read over plain HTTPS, nothing paid:
+ * Five things, read over plain HTTPS, nothing paid:
  *   /llms.txt        200, text/plain
  *   /openapi.json    200, an OpenAPI 3.1 document
  *   /api/search      a bare GET, which asks only the price (isPriceProbe in src/api.js): 402, and its
  *                    PAYMENT-REQUIRED challenge asks exactly what it asked on 1 November 2026
  *   /mcp             one tools/call of search_regulatory_changes with no payment, the first this caller
  *                    makes: the answer is the same price, never records
+ *   /api/watch       a bare GET: 404 while the regulator watch is switched off, or 402 asking exactly one
+ *                    dollar, to the same wallet, once it is on
  *
  * The challenge expected is the one recorded when the paid tier was switched on (CLAUDE.md, "Paid tier switched
  * on", 1 November 2026): 10000 atomic USDC, on eip155:8453 (Base), to the DAP wallet. It is written here, not
@@ -29,6 +31,9 @@ export const EXPECTED = Object.freeze({
   network: 'eip155:8453',
   payTo: '0xa590d98bbee97533bd7dfed19c0a89ffeeeb1384',
 });
+
+/** What one regulator watch asks: one dollar, on the same network, to the same wallet (28 December 2026). */
+export const EXPECTED_WATCH = Object.freeze({ ...EXPECTED, amount: '1000000' });
 
 /** The priced route the challenge is read from: listed by the gate, and indexed by the Coinbase Bazaar. */
 export const PAID_ROUTE = '/api/search';
@@ -66,7 +71,7 @@ export function challengeMatches(challenge, expected = EXPECTED) {
 }
 
 /**
- * One pass over the four checks.
+ * One pass over the five checks.
  *
  * @param {string} origin  for example https://bellwether.dap.solutions
  * @param {{ fetch?: typeof fetch, expected?: typeof EXPECTED }} [options]
@@ -122,6 +127,16 @@ export async function checkOnce(origin, options = {}) {
     const result = (await r.json()).result || {};
     if (result.isError !== true || !result.structuredContent) return { ok: false, detail: `${r.status}, answered without a price` };
     return challengeMatches(result.structuredContent, expected);
+  });
+
+  await attempt('the regulator watch is off, or asks one dollar', async () => {
+    const r = await get(`${base}/api/watch`);
+    await r.text();
+    if (r.status === 404) return { ok: true, detail: 'switched off' };
+    if (r.status !== 402) return { ok: false, detail: `${r.status}, expected 402 or 404` };
+    const { challenge, error } = readChallenge(r);
+    if (error) return { ok: false, detail: error };
+    return challengeMatches(challenge, { ...EXPECTED_WATCH, payTo: expected.payTo });
   });
 
   return results;

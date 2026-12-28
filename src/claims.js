@@ -18,7 +18,7 @@
 
 const keys = new Map();
 
-async function keyedHash(secret, text) {
+export async function keyedHash(secret, text) {
   let key = keys.get(secret);
   if (!key) {
     key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [

@@ -1,0 +1,11 @@
+{
+  "id": "B30",
+  "description": "a watch is sold for ten cents",
+  "edits": [
+    {
+      "file": "src/watch-config.js",
+      "find": "export const WATCH_PRICE = '$1.00';",
+      "replace": "export const WATCH_PRICE = '$0.10';"
+    }
+  ]
+}

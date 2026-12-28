@@ -1,11 +1,13 @@
 /**
  * DAP Bellwether, Worker entry point.
  *
- * Three jobs:
+ * Four jobs:
  *   fetch      serve the MCP endpoint, the JSON API for agents, the landing
  *              page and its static assets
+ *   watch      sell and serve regulator watches, once switched on (watch.js)
  *   assets     icons, manifest and fonts, bundled because a Worker has no disk
- *   scheduled  run the ingest on a cron trigger
+ *   scheduled  run the ingest on one cron trigger, and the regulator watches
+ *              on another (watch-run.js)
  *
  * Dartmouth Advisory Partners. No account required. While the paid tier is on,
  * each call to a data tool is paid per call or under a licence (payments.js).
@@ -24,6 +26,10 @@ import { countChanges, lastIngestRun, getSourceHealth } from './db.js';
 import { enabledSources } from './sources.js';
 import { renderLanding } from './landing.js';
 import { serveAsset } from './assets.js';
+import { handleWatch, watchStoreReady } from './watch.js';
+import { runWatches } from './watch-run.js';
+import { IDLE_CHECK_HOURS, JWKS_PATH, WATCH_CRON, WATCH_PATH, watchState } from './watch-config.js';
+import { canSign, publicKeys } from './receipts.js';
 
 const TERMS_LINK = '<https://dap.solutions/terms/api/>; rel="terms-of-service"';
 
@@ -79,6 +85,26 @@ async function paymentsHealth(env) {
   };
 }
 
+/**
+ * Whether this firing of the hourly cron collects. Every hour while the watch is on, because that is what a
+ * watch is sold on. Only each sixth hour while it is off, as before the watch existed. An event with no time
+ * on it always collects.
+ */
+export function collectsNow(event, env) {
+  if (watchState(env).status !== 'off' || !event || event.scheduledTime === undefined) return true;
+  return new Date(event.scheduledTime).getUTCHours() % IDLE_CHECK_HOURS === 0;
+}
+
+/** The regulator watch for /health: whether it can be sold, and why not. Never the key. */
+async function watchHealth(env) {
+  const state = watchState(env);
+  if (state.status === 'off') return { status: 'off' };
+  if (state.status === 'misconfigured') return { status: 'misconfigured', reason: state.reason };
+  if (!(await canSign(state.jwk))) return { status: 'misconfigured', reason: 'WATCH_SIGNING_KEY cannot sign a receipt that verifies.' };
+  if (!(await watchStoreReady(env.DB))) return { status: 'degraded', reason: 'The watch tables are missing. Run npm run db:migrate.' };
+  return { status: 'on', listed: state.listed };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -90,15 +116,31 @@ export default {
     // Routed on the canonical path, the same one the gate prices, so every
     // spelling of an API path reaches the API and its price.
     const canonical = canonicalPath(url.pathname);
+    // The regulator watch. With it off there is no such address, and the API answers 404 as for any other.
+    const watch = watchState(env);
+    if (watch.status !== 'off' && canonical && (canonical === WATCH_PATH || canonical.startsWith(`${WATCH_PATH}/`))) {
+      return withTerms(await handleWatch(request, env, ctx));
+    }
     if (canonical === '/api' || (canonical && canonical.startsWith('/api/'))) {
       return withTerms(await handleApi(request, env, ctx));
     }
 
     if (url.pathname === '/openapi.json' || url.pathname === '/.well-known/x402') {
-      const document = url.pathname === '/openapi.json' ? openApiDocument() : wellKnownX402();
+      const document = url.pathname === '/openapi.json' ? openApiDocument(watch) : wellKnownX402(watch);
       return new Response(JSON.stringify(document, null, 2), {
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
+
+    // The public key every watch receipt verifies against.
+    if (url.pathname === JWKS_PATH && watch.status === 'on' && (await canSign(watch.jwk))) {
+      return new Response(JSON.stringify(await publicKeys(watch.jwk), null, 2), {
+        headers: {
+          'Content-Type': 'application/jwk-set+json; charset=utf-8',
           'Cache-Control': 'public, max-age=300',
           'Access-Control-Allow-Origin': '*',
         },
@@ -151,6 +193,7 @@ export default {
           lastRun: run || null,
           payments: await paymentsHealth(env),
           licences: { status: (await licenceStoreReady(env.LICENCES)) ? 'ready' : 'missing' },
+          watch: await watchHealth(env),
         });
       } catch (err) {
         return Response.json(
@@ -188,6 +231,17 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    // Two crons reach this. The watch one runs the watches and nothing else: were it to fall through, every
+    // regulator would be collected every ten minutes.
+    if (event && event.cron === WATCH_CRON) {
+      ctx.waitUntil(
+        runWatches(env).catch((err) => {
+          console.error(`Bellwether watch run failed: ${err && err.message ? err.message : String(err)}`);
+        })
+      );
+      return;
+    }
+    if (!collectsNow(event, env)) return;
     // Payment claims that have expired are deleted here, and any row left by the
     // old daily allowance, which nothing writes now. Its own job, so a failed
     // ingest never keeps one alive.

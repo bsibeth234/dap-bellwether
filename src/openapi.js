@@ -10,6 +10,7 @@
 import { CATEGORIES, JURISDICTION_CODES } from './tools.js';
 import { API_ENDPOINTS, PRICE, discoveryFor } from './pricing.js';
 import { describeApi } from './descriptions.js';
+import { JWKS_PATH, WATCH_DESCRIPTION, WATCH_PRICE, WATCH_STATUS_PATH, watchPath, watchableRegulators } from './watch-config.js';
 
 const ORIGIN = 'https://bellwether.dap.solutions';
 
@@ -92,7 +93,70 @@ const security = [{}, { licenceKey: [] }, { licenceKeyHeader: [] }];
 /** What an x402 directory reads to price an operation without calling it. */
 const paymentInfo = { protocols: ['x402'], price: { mode: 'fixed', currency: 'USD', amount: PRICE.replace('$', '') } };
 
-export function openApiDocument() {
+/**
+ * The regulator watch, once it is listed. The address is the catalogue's own, so a sale made from this file
+ * shows it (watch-config.js).
+ */
+function watchPaths() {
+  return {
+    [watchPath('catalogue')]: {
+      post: {
+        operationId: 'buyRegulatorWatch',
+        'x-payment-info': { protocols: ['x402'], price: { mode: 'fixed', currency: 'USD', amount: WATCH_PRICE.replace('$', '') } },
+        summary: 'Watch one regulator for 30 days, with alerts and signed receipts.',
+        description: `${WATCH_DESCRIPTION} The answer carries the watch id, which is the only way to pick up its alerts, and a signed receipt that verifies against ${ORIGIN}${JWKS_PATH}.`,
+        security: [{}],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['regulator'],
+                additionalProperties: false,
+                properties: {
+                  regulator: { type: 'string', enum: watchableRegulators() },
+                  webhook: {
+                    type: 'string',
+                    format: 'uri',
+                    maxLength: 500,
+                    description: 'Optional https address alerts are pushed to. Before anything is charged it must return the challenge Bellwether posts to it: {"type":"watch.challenge","challenge":"..."}.',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'The watch, running, and its signed receipt.', headers: paidHeaders, content: { 'application/json': { schema: { type: 'object', required: ['watch', 'receipt'] } } } },
+          '400': priced['400'],
+          '402': priced['402'],
+          '409': { description: 'This payment already opened a different watch. Nothing more was charged.' },
+          '422': { description: 'The webhook did not return its challenge. Never charged.' },
+          '503': { description: 'The regulator is not on sale because its last check was not complete, or payments are unavailable. Never charged.' },
+        },
+      },
+    },
+    [WATCH_STATUS_PATH]: {
+      get: {
+        operationId: 'getRegulatorWatch',
+        summary: 'Everything a watch has recorded: alerts, every signed check and its receipts. Not priced.',
+        security: [{}],
+        parameters: [
+          { name: 'id', in: 'query', required: true, description: 'The watch id from the purchase answer.', schema: { type: 'string', pattern: '^wch_[0-9a-f]{32}$' } },
+          { name: 'since', in: 'query', required: false, description: 'Only what was recorded after this UTC time, for example 2026-10-01T00:00:00Z. When an answer carries next_since there is more: ask again with it.', schema: { type: 'string', format: 'date-time' } },
+        ],
+        responses: {
+          '200': { description: 'The watch.', content: { 'application/json': { schema: { type: 'object' } } } },
+          '404': { description: 'No watch with that id.' },
+        },
+      },
+    },
+  };
+}
+
+/** @param {{ listed: boolean }} [watch]  watchState() of the live settings; not listed when absent */
+export function openApiDocument(watch = { listed: false }) {
   return {
     openapi: '3.1.0',
     info: {
@@ -198,6 +262,7 @@ export function openApiDocument() {
           responses: { '200': { description: 'Coverage.', content: { 'application/json': { schema: { type: 'object' } } } } },
         },
       },
+      ...(watch.listed ? watchPaths() : {}),
     },
     components: {
       schemas: { Record: recordSchema, Error: errorSchema },
@@ -216,11 +281,15 @@ export function openApiDocument() {
 /**
  * The x402 discovery file served at /.well-known/x402. It names the endpoints
  * that carry a Bazaar listing (pricing.js discoveryFor), because a directory
- * cannot index one without it. Every priced endpoint carries one.
+ * cannot index one without it. Every priced endpoint carries one. The regulator
+ * watch joins them, at the catalogue's address, once it is listed.
  */
-export function wellKnownX402() {
+export function wellKnownX402(watch = { listed: false }) {
   return {
     version: 1,
-    resources: API_ENDPOINTS.filter((endpoint) => discoveryFor(endpoint)).map((endpoint) => `${ORIGIN}${endpoint.path}`),
+    resources: [
+      ...API_ENDPOINTS.filter((endpoint) => discoveryFor(endpoint)).map((endpoint) => `${ORIGIN}${endpoint.path}`),
+      ...(watch.listed ? [`${ORIGIN}${watchPath('catalogue')}`] : []),
+    ],
   };
 }

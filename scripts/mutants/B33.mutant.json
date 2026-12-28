@@ -1,0 +1,11 @@
+{
+  "id": "B33",
+  "description": "a watch stays open after its payment is refused",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (opened.created) await removeWatch(env, opened.watch.id);",
+      "replace": "void removeWatch;"
+    }
+  ]
+}

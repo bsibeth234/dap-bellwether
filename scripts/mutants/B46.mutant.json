@@ -1,0 +1,11 @@
+{
+  "id": "B46",
+  "description": "an outage is reported again every hour",
+  "edits": [
+    {
+      "file": "src/watch-run.js",
+      "find": "WHERE ${OPEN} AND w.down_since IS NULL AND ${INCOMPLETE}`",
+      "replace": "WHERE ${OPEN} AND ${INCOMPLETE}`"
+    }
+  ]
+}

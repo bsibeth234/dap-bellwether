@@ -35,7 +35,7 @@ import { countLicensedCall, licenceRefused, licenceUnavailable, readLicence } fr
 import { MAX_PAYMENT_VALIDITY_SECONDS, recordUsage, utcDay } from './payments.js';
 import { recordHttpCall } from './agent-events.js';
 
-const NOTICE = 'This is a public information service. It is not legal or compliance advice. Use is under the DAP API terms: https://dap.solutions/terms/api/.';
+export const NOTICE = 'This is a public information service. It is not legal or compliance advice. Use is under the DAP API terms: https://dap.solutions/terms/api/.';
 const COVERAGE_NOTE =
   'Coverage begins from when this service first collected each source, so older material may not be present. Check /api/coverage before reading an absence of results as an absence of publications.';
 
@@ -46,7 +46,7 @@ const BASE_HEADERS = {
   'Access-Control-Expose-Headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
 };
 
-function json(body, status = 200, extra = {}) {
+export function json(body, status = 200, extra = {}) {
   return new Response(JSON.stringify(body), { status, headers: { ...BASE_HEADERS, ...extra } });
 }
 
@@ -190,7 +190,7 @@ export function parseParams(endpoint, searchParams) {
 }
 
 /** One record as JSON. A date the regulator did not publish is null, never our collection time. */
-function record(row) {
+export function record(row) {
   return {
     id: row.id,
     regulator: row.regulator,
@@ -274,7 +274,7 @@ export async function coverage(env) {
 }
 
 /** Usage is a side record. It never delays or breaks an answer. */
-function note(env, ctx, day, tool, outcome) {
+export function note(env, ctx, day, tool, outcome) {
   if (!env || !env.DB) return;
   const job = recordUsage(env.DB, day, tool, outcome).catch((err) => {
     console.error(`Bellwether usage count failed: ${err && err.message ? err.message : String(err)}`);
@@ -282,10 +282,10 @@ function note(env, ctx, day, tool, outcome) {
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
 }
 
-const VALID_BEFORE_ERROR = 'invalid_exact_evm_payload_authorization_valid_before';
+export const VALID_BEFORE_ERROR = 'invalid_exact_evm_payload_authorization_valid_before';
 
 /** Whether a payment's validBefore reaches past what a claim can cover (same rule as /mcp). */
-function outlivesClaim(raw, nowMs) {
+export function outlivesClaim(raw, nowMs) {
   let payment;
   try {
     payment = decodeHeader(raw);
@@ -299,7 +299,7 @@ function outlivesClaim(raw, nowMs) {
 }
 
 /** The gate's price for this request, with the reason a payment was refused. */
-async function priceWithError(request, gate, code) {
+export async function priceWithError(request, gate, code) {
   const headers = new Headers(request.headers);
   headers.delete('PAYMENT-SIGNATURE');
   const bare = new Request(request.url, { method: 'GET', headers });
@@ -318,7 +318,7 @@ async function priceWithError(request, gate, code) {
 }
 
 /** A 503 for a request the service could not answer. Nothing was charged or counted. */
-function unanswerable(err) {
+export function unanswerable(err) {
   console.error(`Bellwether API could not answer: ${err && err.message ? err.message : String(err)}`);
   return json({ error: 'service_unavailable', message: 'The service could not answer. Nothing was charged. Retry shortly.' }, 503, { 'Retry-After': '2' });
 }

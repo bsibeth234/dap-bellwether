@@ -1,0 +1,11 @@
+{
+  "id": "B35",
+  "description": "an alert carries text a source does not let us repeat",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "record: record(servable(row))",
+      "replace": "record: record(servable(row) && row)"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "B47",
+  "description": "every regulator is collected hourly although no watch can be sold",
+  "edits": [
+    {
+      "file": "src/index.js",
+      "find": "  return new Date(event.scheduledTime).getUTCHours() % IDLE_CHECK_HOURS === 0;",
+      "replace": "  return true;"
+    }
+  ]
+}

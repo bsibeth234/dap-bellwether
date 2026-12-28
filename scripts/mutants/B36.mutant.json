@@ -1,0 +1,11 @@
+{
+  "id": "B36",
+  "description": "a watch is alerted to everything published before it was bought",
+  "edits": [
+    {
+      "file": "src/watch-run.js",
+      "find": "r.observed_at > w.baseline_at`",
+      "replace": "r.observed_at > ''`"
+    }
+  ]
+}

@@ -104,6 +104,10 @@ export const PRIVACY = {
       'For each paid call, a keyed hash of its payment authorization is kept so one payment cannot buy two answers. A payment may stay valid for at most an hour, and its claim is deleted by the first scheduled run after it expires, so within a day. It holds no query, and without the service\'s key it cannot be matched to the transfer.',
     ],
     [
+      'Regulator watches',
+      "A watch, once bought, is the one thing here that remembers a buyer, and it is an exception to the rows above. It keeps the regulator, the address it was bought at, its dates, its signed receipts, a one way hash of the paying wallet and the payment's transaction, which is public on Base and shows the wallet that paid. If the buyer gives a webhook address, alerts are posted to it, and it is removed once the watch is over and its last alert is sent. Alerts are deleted 90 days after a watch ends. The rest is kept as the record of the sale. Whoever holds a watch's id can read the watch, but never its webhook.",
+    ],
+    [
       'Licences',
       'An institution that takes a licence has one record: its name as written on the licence, an internal note about the agreement, when the licence was issued and revoked, and a one-way hash of its key. The key itself is never stored. Each answered call under a licence adds one to a daily count for that licence and endpoint, which is what the invoice reads. No query or address is stored with it.',
     ],

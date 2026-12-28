@@ -1,0 +1,11 @@
+{
+  "id": "B42",
+  "description": "the documents name the watch before it is listed",
+  "edits": [
+    {
+      "file": "src/openapi.js",
+      "find": "...(watch.listed ? watchPaths() : {}),",
+      "replace": "...watchPaths(),"
+    }
+  ]
+}

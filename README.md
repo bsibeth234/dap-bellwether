@@ -102,9 +102,12 @@ Use of the API and connector is under the [DAP API terms](https://dap.solutions/
 ## Architecture
 
 ```
-cron (every 6h) -> ingest -> normalise -> hash -> D1
+cron (hourly *) -> ingest -> normalise -> hash -> D1
                                                   |
                               MCP tools <---------+
+                              watches   <---------+  cron (every 10 min), when on
+
+* While the regulator watch is off, only every sixth hour collects.
 ```
 
 A scheduled job pulls each feed, normalises RSS 2.0, RSS 1.0 (RDF) and Atom into one record shape, hashes the content, and writes to D1. The MCP tools read only from D1 and never call a regulator during a user request.
@@ -159,12 +162,12 @@ Production deploys from GitHub Actions, `.github/workflows/deploy.yml`, the same
 | --- | --- | --- |
 | Every pull request and push | `test` | `npm ci`, `npm run build:bazaar -- --feeds`, `npm test`, a bundle check. No secret, no Cloudflare call. |
 | Push to `main`, tests green | `deploy` | Reads the version live now (the rollback target), checks the examples the test job built come from real publications, then `wrangler deploy`, tagged with the commit. |
-| After the deploy | `live-check` | `node scripts/live-check.mjs https://bellwether.dap.solutions`: `/llms.txt` is 200 `text/plain`, `/openapi.json` is 200, and a bare `GET /api/search` is 402 asking 10000 on `eip155:8453` to the DAP wallet, the challenge recorded on 1 November 2026. Retries for two minutes while the edge catches up. |
+| After the deploy | `live-check` | `node scripts/live-check.mjs https://bellwether.dap.solutions`: `/llms.txt` is 200 `text/plain`, `/openapi.json` is 200, and a bare `GET /api/search` is 402 asking 10000 on `eip155:8453` to the DAP wallet, the challenge recorded on 1 November 2026. A bare `GET /api/watch` is 404 while the regulator watch is off, or 402 asking 1000000. Retries for two minutes while the edge catches up. |
 | The live check fails | `live-check` | `wrangler rollback` to the version read before the deploy, then the run fails with an error naming it. |
 
 - One production deploy and its live check run at a time. A later push to `main` waits; it is never cancelled.
 - The token is the Actions secret `CLOUDFLARE_API_TOKEN`, on the wrangler steps of `deploy` and `live-check` only. `CLOUDFLARE_ACCOUNT_ID` is read the same way if it exists. Without it wrangler finds the account from the token; if it cannot, `deploy` stops at its first, read-only step and nothing is deployed.
-- A deliberate change to the price, network or wallet must change `EXPECTED` in `scripts/live-check.mjs` in the same pull request, or the live check will roll it back.
+- A deliberate change to the price, network or wallet must change `EXPECTED` (or `EXPECTED_WATCH`) in `scripts/live-check.mjs` in the same pull request, or the live check will roll it back.
 - `test/pipeline.test.mjs` holds the workflow to its rules: actions pinned to commits, read-only permissions, secrets only on wrangler steps, deploys only on `main` after the tests.
 
 Roll back by hand, from a clone with wrangler logged in, to the version before the current one:
@@ -214,6 +217,48 @@ Each answered call on `/api` and each answered `tools/call` on `/mcp` also write
 
 Mutation tests on the payment and analytics branches: `node scripts/mutants/run.mjs` runs each mutant in `scripts/mutants/` against a passing copy and writes `scripts/mutants/REPORT.md`; every one must Deny.
 
+`test/runtime.test.mjs` runs a whole watch on workerd with a real D1 database, through the Miniflare that wrangler installs: collection, sale, alerts, an outage and the end. It is skipped where Miniflare is missing, and fails there in CI.
+
+### The regulator watch
+
+One payment of $1.00 watches one regulator for 30 days. While the watch is on, every regulator is collected every hour, so an alert follows a publication by about an hour at most. The buyer is told what was published or amended, is warned when checks are missed and told when they are back, and gets signed receipts for the purchase, every check, every alert and the end.
+
+```
+POST /api/watch  {"regulator":"SEC","webhook":"https://..."}     webhook is optional
+      |
+      order checked -> price (402) -> payment verified -> webhook proven -> settled -> receipt
+      |
+every 10 min   read the last collection run -> sign the check -> alerts -> push, or hold for pick up
+      |
+GET /api/watch/status?id=wch_...     everything recorded, not priced
+```
+
+| What happens | What the buyer gets |
+| --- | --- |
+| Something is published or amended | An alert, once, with the record as `/api/change` would show it |
+| A feed cannot be collected | One warning, within about ten minutes of the run, and one notice when it is back. Every missed check in between is signed and on record |
+| Collection stops altogether | The same warning, an hour after a check was due |
+| A whole day has no complete check | A day is added to the watch, up to 30. No refunds: no wallet key is held here to make one |
+| The webhook does not answer | Five attempts over about a day, then the alert waits for pick up. A 410 stops all pushes |
+| The payment is refused at settlement | Nothing is charged and no watch is left |
+| The payment service never confirms | The watch runs. The buyer may have paid, so they keep it. It is marked unconfirmed and never counted as a sale |
+
+A pick up returns at most 500 alerts and 500 checks. When there are more it carries `next_since`: ask again with `since=` that time.
+
+A webhook must answer a challenge before anything is charged, so nobody can buy alerts aimed at someone else's server. Receipts are JWTs signed with Ed25519 and verify against `/.well-known/jwks.json` with any standard library. The code is `src/watch.js` (the sale and the pick up), `src/watch-run.js` (the ten minute run), `src/webhooks.js`, `src/receipts.js` and `src/watch-config.js`, which holds the price, the period and the addresses.
+
+It is off until its signing key is set, and unlisted until a second setting says otherwise:
+
+| State | Setting | What it means |
+| --- | --- | --- |
+| Off | no `WATCH_SIGNING_KEY` | The addresses answer 404, the ten minute run does nothing and collection stays at every six hours |
+| On, unlisted | `bash scripts/watch-on.sh` | It sells at its addresses. No document or directory names it |
+| Listed | `WATCH_LISTED = "true"` in `wrangler.toml`, by pull request | llms.txt, OpenAPI, x402 discovery, the MCP instructions and the Bazaar name it |
+
+The same watch is sold at one address per listing, so a sale shows where it came from: `/api/watch` itself, and `/api/watch/` followed by `bazaar`, `registry`, `stripe`, `llms`, `catalogue` or `search`. Only the Bazaar address carries a Bazaar listing, so the payment that gets it indexed must be made there. `npm run watch:sales` counts watches by listing and paying wallet.
+
+A watch is bought over HTTPS with x402. A licence key does not buy one, and there is no MCP tool for it: the MCP instructions give the address instead.
+
 ### Issuing licences
 
 Run on the Mac signed in to Cloudflare, from the repo root. The licence database is created once with `npx wrangler d1 create dap-licences`, its id goes in `wrangler.toml` here and in `workers/compute-agent/wrangler.toml` in dap-solutions-site, and `npm run db:migrate:licences` adds its two tables (it is safe to run again).
@@ -255,6 +300,7 @@ This section is kept word for word in step with the privacy section rendered on 
 - **What is stored.** Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the payment claims described below. Nothing is counted per caller. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.
 - **What is received.** Tool calls arrive as search parameters, for example a keyword or jurisdiction. These are used to answer the request and are not stored, logged to durable storage, or associated with any identity. A paid call also carries an x402 payment authorization, a signed USDC transfer from the caller's wallet. It is passed to the payment facilitator and not stored here. A licensed call carries the institution's key, which is checked against a stored hash and not stored itself.
 - **Payment claims.** For each paid call, a keyed hash of its payment authorization is kept so one payment cannot buy two answers. A payment may stay valid for at most an hour, and its claim is deleted by the first scheduled run after it expires, so within a day. It holds no query, and without the service's key it cannot be matched to the transfer.
+- **Regulator watches.** A watch, once bought, is the one thing here that remembers a buyer, and it is an exception to the rows above. It keeps the regulator, the address it was bought at, its dates, its signed receipts, a one way hash of the paying wallet and the payment's transaction, which is public on Base and shows the wallet that paid. If the buyer gives a webhook address, alerts are posted to it, and it is removed once the watch is over and its last alert is sent. Alerts are deleted 90 days after a watch ends. The rest is kept as the record of the sale. Whoever holds a watch's id can read the watch, but never its webhook.
 - **Licences.** An institution that takes a licence has one record: its name as written on the licence, an internal note about the agreement, when the licence was issued and revoked, and a one-way hash of its key. The key itself is never stored. Each answered call under a licence adds one to a daily count for that licence and endpoint, which is what the invoice reads. No query or address is stored with it.
 - **Accounts.** There are none for people. The service has no sign in, so it holds no passwords or email addresses. A licence is not an account: it holds only what the Licences row describes.
 - **Analytics.** This page uses Cloudflare Web Analytics, a cookieless measurement service. It records the page viewed, the referring link, browser and operating system, approximate country and page load timings. It sets no cookies and writes nothing to your device. Visitor IP addresses are used to derive country and are not stored by the service. The connector endpoint at /mcp does not load the beacon. Tool calls are counted only as described above.

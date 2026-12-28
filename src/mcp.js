@@ -16,6 +16,7 @@
 import { TOOLS, callTool } from './tools.js';
 import { renderConnectorNotice } from './landing.js';
 import { pricingFor, pricingInstructions } from './pricing.js';
+import { WATCH_DAYS, WATCH_PRICE, watchPath, watchState } from './watch-config.js';
 
 const SERVER_INFO = { name: 'DAP Bellwether', version: '1.0.0' };
 
@@ -34,7 +35,12 @@ const INSTRUCTIONS = [
  *  learns the price before it meets it rather than from a refusal. */
 function instructionsFor(env) {
   const pricing = pricingInstructions(pricingFor(env));
-  return pricing ? `${INSTRUCTIONS} ${pricing}` : INSTRUCTIONS;
+  if (!pricing) return INSTRUCTIONS;
+  // The watch is bought over HTTPS, at the address that says the buyer came from here.
+  const watch = watchState(env).listed
+    ? ` To be told when one regulator publishes, rather than ask, buy a regulator watch: ${WATCH_PRICE} for ${WATCH_DAYS} days, POST https://bellwether.dap.solutions${watchPath('registry')} with {"regulator":"SEC"}, paid with x402.`
+    : '';
+  return `${INSTRUCTIONS} ${pricing}${watch}`;
 }
 
 /**

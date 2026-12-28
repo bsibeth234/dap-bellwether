@@ -1,0 +1,11 @@
+{
+  "id": "B38",
+  "description": "a watch is sold although its receipts cannot be signed",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (state.status !== 'on' || !(await canSign(state.jwk))) {",
+      "replace": "if (state.status !== 'on' || !canSign) {"
+    }
+  ]
+}

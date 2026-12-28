@@ -1,0 +1,11 @@
+{
+  "id": "B31",
+  "description": "a watch is sold on a regulator whose last check failed",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (!check || check.status !== 'ok' || ",
+      "replace": "if (!check || "
+    }
+  ]
+}

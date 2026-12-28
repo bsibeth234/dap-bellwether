@@ -1,0 +1,11 @@
+{
+  "id": "B41",
+  "description": "a buyer's webhook is kept after the watch is over",
+  "edits": [
+    {
+      "file": "src/watch-run.js",
+      "find": "`UPDATE watches SET webhook = NULL\n",
+      "replace": "`UPDATE watches SET webhook = webhook\n"
+    }
+  ]
+}
