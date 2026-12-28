@@ -90,21 +90,29 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
     return new miniflare.Response(`unexpected call to ${url}`, { status: 599 });
   };
 
+  const text = (value) => ({ type: 'text', value });
   const mf = new miniflare.Miniflare({
-    modules: true,
-    script: bundle.outputFiles[0].text,
-    compatibilityDate: /^compatibility_date = "([^"]+)"$/m.exec(toml)[1],
-    compatibilityFlags: JSON.parse(/^compatibility_flags = (\[.*\])$/m.exec(toml)[1]),
-    d1Databases: { DB: 'bellwether', LICENCES: 'dap-licences' },
-    bindings: {
-      X402_PAY_TO: `0x${'7a'.repeat(20)}`,
-      X402_NETWORKS: 'eip155:8453',
-      X402_FACILITATOR_URL: FACILITATOR,
-      ALLOWANCE_KEY: 'k'.repeat(64),
-      WATCH_SIGNING_KEY: JSON.stringify({ kty, crv, x, d }),
-      WATCH_LISTED: 'false',
-    },
-    outboundService: outside,
+    workers: [
+      {
+        config: {
+          name: 'dap-bellwether',
+          compatibilityDate: /^compatibility_date = "([^"]+)"$/m.exec(toml)[1],
+          compatibilityFlags: JSON.parse(/^compatibility_flags = (\[.*\])$/m.exec(toml)[1]),
+          manifest: { mainModule: 'index.js', modules: { 'index.js': { type: 'esm', contents: bundle.outputFiles[0].text } } },
+          env: {
+            DB: { type: 'd1', id: 'bellwether' },
+            LICENCES: { type: 'd1', id: 'dap-licences' },
+            X402_PAY_TO: text(`0x${'7a'.repeat(20)}`),
+            X402_NETWORKS: text('eip155:8453'),
+            X402_FACILITATOR_URL: text(FACILITATOR),
+            ALLOWANCE_KEY: text('k'.repeat(64)),
+            WATCH_SIGNING_KEY: text(JSON.stringify({ kty, crv, x, d })),
+            WATCH_LISTED: text('false'),
+          },
+        },
+        dev: { outboundService: { type: 'fetcher', handler: outside } },
+      },
+    ],
   });
   try {
     for (const [binding, file] of [['DB', 'schema.sql'], ['LICENCES', 'licences.sql']]) {
