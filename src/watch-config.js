@@ -23,8 +23,13 @@ export const WATCH_DAYS = 30;
  * never comes back cannot keep a watch open for ever.
  */
 export const MAX_ADDED_DAYS = 30;
-/** How often each regulator is collected (the ingest cron in wrangler.toml; a test holds the two together). */
-export const CHECK_HOURS = 6;
+/**
+ * How often each regulator is collected while the watch is on, which is how late an alert can be. A test
+ * holds it to the ingest cron in wrangler.toml.
+ */
+export const CHECK_HOURS = 1;
+/** With the watch off nobody is waiting for an alert, so the ingest runs only in every sixth hour, as before. */
+export const IDLE_CHECK_HOURS = 6;
 /** The cron that runs the watches. Never at minute 0, when the ingest starts. */
 export const WATCH_CRON = '3,13,23,33,43,53 * * * *';
 
@@ -90,5 +95,5 @@ export function watchState(env) {
 /** One line an agent reads before it buys, under 300 characters. */
 export const WATCH_DESCRIPTION =
   'Use when your agent must know when a financial regulator publishes or amends something, without polling. ' +
-  `Watches one regulator for ${WATCH_DAYS} days, checked every ${CHECK_HOURS} hours, with alerts and signed receipts. ` +
-  `${WATCH_PRICE} USDC on Base via x402, paid once. A refused request is never charged.`;
+  `Watches one regulator for ${WATCH_DAYS} days, checked every hour, with alerts and signed receipts. ` +
+  `${WATCH_PRICE} USDC on Base via x402, paid once, no refunds. A refused request is never charged.`;

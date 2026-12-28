@@ -1,0 +1,11 @@
+{
+  "id": "B48",
+  "description": "a buyer with many checks is not told there are more",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "      next_since: upTo[0] || null,",
+      "replace": "      next_since: null,"
+    }
+  ]
+}

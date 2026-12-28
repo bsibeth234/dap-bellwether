@@ -120,6 +120,7 @@ export function watchView(row) {
     checked_every_hours: CHECK_HOURS,
     missed_days: row.missed_days,
     added_days: row.added_days,
+    checks_missed_since: row.down_since,
     push: row.webhook !== null,
     pick_up: `${ISSUER}${WATCH_STATUS_PATH}?id=${row.id}`,
   };
@@ -198,7 +199,7 @@ function notOnSale(regulator) {
   return refuse(
     503,
     'not_on_sale',
-    `The last check of ${regulator} was not complete, so a watch on it is not on sale until one is. Nothing was charged. Checks run every ${CHECK_HOURS} hours.`,
+    `The last check of ${regulator} was not complete, so a watch on it is not on sale until one is. Nothing was charged. Checks run every hour.`,
     { 'Retry-After': '3600' }
   );
 }
@@ -354,7 +355,7 @@ async function sell(request, env, ctx, state, listing, canonical, overrides) {
       message: paid
         ? 'The watch is running. Keep its id: it is the only way to pick up alerts and receipts.'
         : 'The payment was sent and the payment service did not confirm it. The watch is running all the same: do not pay again. Keep its id: it is the only way to pick up alerts and receipts.',
-      terms: `Checked every ${CHECK_HOURS} hours. A day with no complete check adds a day, up to ${MAX_ADDED_DAYS}. No refunds.`,
+      terms: `Checked every hour. A day with no complete check adds a day, up to ${MAX_ADDED_DAYS}. No refunds.`,
       notice: NOTICE,
     },
     200,
@@ -366,6 +367,17 @@ async function sell(request, env, ctx, state, listing, canonical, overrides) {
 const EVENT_COLUMNS = `e.id AS event_id, e.watch_id, e.kind, e.created_at, e.change_revision, e.detail,
   c.id, c.source_id, c.regulator, c.jurisdiction, c.category, c.title, c.url, c.summary,
   c.published_at, c.first_seen_at, c.last_seen_at, c.revision`;
+
+/**
+ * At most MAX_EVENTS rows of a list read one longer than that, never cutting between rows of the same time,
+ * so asking again from the last time returned misses nothing.
+ */
+export function page(rows, timeOf) {
+  if (rows.length <= MAX_EVENTS) return { rows, more: false };
+  const next = timeOf(rows[MAX_EVENTS]);
+  const whole = rows.slice(0, MAX_EVENTS).filter((row) => timeOf(row) !== next);
+  return { rows: whole.length > 0 ? whole : rows, more: whole.length > 0 };
+}
 
 /** The events of a watch joined to the changes they report, for reading and for sending. */
 export function eventsQuery(where) {
@@ -410,20 +422,25 @@ async function status(request, env) {
     const from = since === null ? '' : new Date(since).toISOString();
     const [events, checks] = await Promise.all([
       env.DB.prepare(eventsQuery("WHERE e.watch_id = ? AND e.created_at > ? ORDER BY e.created_at, e.kind = 'ended', e.id LIMIT ?"))
-        .bind(id, from, MAX_EVENTS)
+        .bind(id, from, MAX_EVENTS + 1)
         .all(),
       env.DB.prepare(
         'SELECT checked_at, status, receipt FROM watch_checks WHERE regulator = ? AND checked_at > ? AND checked_at <= ? ORDER BY checked_at LIMIT ?'
       )
-        .bind(watch.regulator, from > watch.baseline_at ? from : watch.baseline_at, watch.ended_at || '9999', MAX_EVENTS)
+        .bind(watch.regulator, from > watch.baseline_at ? from : watch.baseline_at, watch.ended_at || '9999', MAX_EVENTS + 1)
         .all(),
     ]);
+    const told = page(events.results, (row) => row.created_at);
+    const checked = page(checks.results, (row) => row.checked_at);
+    const upTo = [told.more && told.rows.at(-1).created_at, checked.more && checked.rows.at(-1).checked_at].filter(Boolean).sort();
     return json({
       watch: watchView(watch),
       receipt: watch.receipt,
       summary: watch.summary,
-      events: events.results.map((row) => renderEvent(row, watch)),
-      checks: checks.results,
+      events: told.rows.map((row) => renderEvent(row, watch)),
+      checks: checked.rows,
+      // Set when there is more: ask again with since=<this>. Rows can repeat, each with the same id or time.
+      next_since: upTo[0] || null,
       public_key: `${ISSUER}${JWKS_PATH}`,
       notice: NOTICE,
     });

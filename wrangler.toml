@@ -17,9 +17,11 @@ workers_dev = true
 pattern = "bellwether.dap.solutions"
 custom_domain = true
 
-# Four times a day. Regulators publish on business hours in four time zones,
-# and six hourly collection keeps the connector fresh without hammering
-# anyone's website. Raise the cadence only if a user actually notices the lag.
+# The first cron collects. It fires every hour, because a regulator watch is
+# sold on hourly checks. While the watch is off the Worker skips every hour but
+# each sixth, so collection stays at four times a day: regulators publish on
+# business hours in four time zones, and that keeps the connector fresh without
+# hammering anyone's website (collectsNow in src/index.js).
 #
 # The second cron runs the regulator watches (src/watch-run.js) every ten
 # minutes, clear of the hour. It collects nothing: it reads the last run, raises
@@ -27,7 +29,7 @@ custom_domain = true
 # match WATCH_CRON in src/watch-config.js, which is how the Worker tells the two
 # apart; a test holds them together.
 [triggers]
-crons = ["0 */6 * * *", "3,13,23,33,43,53 * * * *"]
+crons = ["0 * * * *", "3,13,23,33,43,53 * * * *"]
 
 # Create with:
 #   npx wrangler d1 create bellwether

@@ -28,7 +28,7 @@ import { renderLanding } from './landing.js';
 import { serveAsset } from './assets.js';
 import { handleWatch, watchStoreReady } from './watch.js';
 import { runWatches } from './watch-run.js';
-import { JWKS_PATH, WATCH_CRON, WATCH_PATH, watchState } from './watch-config.js';
+import { IDLE_CHECK_HOURS, JWKS_PATH, WATCH_CRON, WATCH_PATH, watchState } from './watch-config.js';
 import { canSign, publicKeys } from './receipts.js';
 
 const TERMS_LINK = '<https://dap.solutions/terms/api/>; rel="terms-of-service"';
@@ -83,6 +83,16 @@ async function paymentsHealth(env) {
     status: 'degraded',
     reason: 'The payment tables are missing, so a paid call is refused with 503. Run npm run db:migrate.',
   };
+}
+
+/**
+ * Whether this firing of the hourly cron collects. Every hour while the watch is on, because that is what a
+ * watch is sold on. Only each sixth hour while it is off, as before the watch existed. An event with no time
+ * on it always collects.
+ */
+export function collectsNow(event, env) {
+  if (watchState(env).status !== 'off' || !event || event.scheduledTime === undefined) return true;
+  return new Date(event.scheduledTime).getUTCHours() % IDLE_CHECK_HOURS === 0;
 }
 
 /** The regulator watch for /health: whether it can be sold, and why not. Never the key. */
@@ -231,6 +241,7 @@ export default {
       );
       return;
     }
+    if (!collectsNow(event, env)) return;
     // Payment claims that have expired are deleted here, and any row left by the
     // old daily allowance, which nothing writes now. Its own job, so a failed
     // ingest never keeps one alive.

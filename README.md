@@ -102,10 +102,12 @@ Use of the API and connector is under the [DAP API terms](https://dap.solutions/
 ## Architecture
 
 ```
-cron (every 6h) -> ingest -> normalise -> hash -> D1
+cron (hourly *) -> ingest -> normalise -> hash -> D1
                                                   |
                               MCP tools <---------+
                               watches   <---------+  cron (every 10 min), when on
+
+* While the regulator watch is off, only every sixth hour collects.
 ```
 
 A scheduled job pulls each feed, normalises RSS 2.0, RSS 1.0 (RDF) and Atom into one record shape, hashes the content, and writes to D1. The MCP tools read only from D1 and never call a regulator during a user request.
@@ -215,9 +217,11 @@ Each answered call on `/api` and each answered `tools/call` on `/mcp` also write
 
 Mutation tests on the payment and analytics branches: `node scripts/mutants/run.mjs` runs each mutant in `scripts/mutants/` against a passing copy and writes `scripts/mutants/REPORT.md`; every one must Deny.
 
+`test/runtime.test.mjs` runs a whole watch on workerd with a real D1 database, through the Miniflare that wrangler installs: collection, sale, alerts, an outage and the end. It is skipped where Miniflare is missing, and fails there in CI.
+
 ### The regulator watch
 
-One payment of $1.00 watches one regulator for 30 days. The regulator is checked every six hours, with the collection that already runs. The buyer is told what was published or amended, is warned when a check is missed, and gets signed receipts for the purchase, every check, every alert and the end.
+One payment of $1.00 watches one regulator for 30 days. While the watch is on, every regulator is collected every hour, so an alert follows a publication by about an hour at most. The buyer is told what was published or amended, is warned when checks are missed and told when they are back, and gets signed receipts for the purchase, every check, every alert and the end.
 
 ```
 POST /api/watch  {"regulator":"SEC","webhook":"https://..."}     webhook is optional
@@ -232,12 +236,14 @@ GET /api/watch/status?id=wch_...     everything recorded, not priced
 | What happens | What the buyer gets |
 | --- | --- |
 | Something is published or amended | An alert, once, with the record as `/api/change` would show it |
-| A feed cannot be collected | A signed missed check, sent within about ten minutes of the run |
-| Collection stops altogether | One warning per watch, an hour after a check was due |
+| A feed cannot be collected | One warning, within about ten minutes of the run, and one notice when it is back. Every missed check in between is signed and on record |
+| Collection stops altogether | The same warning, an hour after a check was due |
 | A whole day has no complete check | A day is added to the watch, up to 30. No refunds: no wallet key is held here to make one |
 | The webhook does not answer | Five attempts over about a day, then the alert waits for pick up. A 410 stops all pushes |
 | The payment is refused at settlement | Nothing is charged and no watch is left |
 | The payment service never confirms | The watch runs. The buyer may have paid, so they keep it. It is marked unconfirmed and never counted as a sale |
+
+A pick up returns at most 500 alerts and 500 checks. When there are more it carries `next_since`: ask again with `since=` that time.
 
 A webhook must answer a challenge before anything is charged, so nobody can buy alerts aimed at someone else's server. Receipts are JWTs signed with Ed25519 and verify against `/.well-known/jwks.json` with any standard library. The code is `src/watch.js` (the sale and the pick up), `src/watch-run.js` (the ten minute run), `src/webhooks.js`, `src/receipts.js` and `src/watch-config.js`, which holds the price, the period and the addresses.
 
@@ -245,7 +251,7 @@ It is off until its signing key is set, and unlisted until a second setting says
 
 | State | Setting | What it means |
 | --- | --- | --- |
-| Off | no `WATCH_SIGNING_KEY` | The addresses answer 404 and the ten minute run does nothing |
+| Off | no `WATCH_SIGNING_KEY` | The addresses answer 404, the ten minute run does nothing and collection stays at every six hours |
 | On, unlisted | `bash scripts/watch-on.sh` | It sells at its addresses. No document or directory names it |
 | Listed | `WATCH_LISTED = "true"` in `wrangler.toml`, by pull request | llms.txt, OpenAPI, x402 discovery, the MCP instructions and the Bazaar name it |
 

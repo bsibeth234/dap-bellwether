@@ -21,7 +21,7 @@ import { METERED_TOOLS, PRICE, pricingFor } from './pricing.js';
 import { TOOLS } from './tools.js';
 import { NOT_PRICED, jobOf } from './descriptions.js';
 import { JURISDICTIONS, enabledSources } from './sources.js';
-import { CHECK_HOURS, JWKS_PATH, MAX_ADDED_DAYS, WATCH_DAYS, WATCH_PRICE, WATCH_STATUS_PATH, watchPath, watchState, watchableRegulators } from './watch-config.js';
+import { JWKS_PATH, MAX_ADDED_DAYS, WATCH_DAYS, WATCH_PRICE, WATCH_STATUS_PATH, watchPath, watchState, watchableRegulators } from './watch-config.js';
 
 /** "a, b and c". */
 function list(items) {
@@ -67,11 +67,11 @@ function watchLines(env, origin, on) {
   return [
     '## Regulator watch',
     '',
-    `- What it is: ${WATCH_PRICE} once, for ${WATCH_DAYS} days of alerts on one regulator. Checked every ${CHECK_HOURS} hours.`,
+    `- What it is: ${WATCH_PRICE} once, for ${WATCH_DAYS} days of alerts on one regulator. Checked every hour. No refunds.`,
     `- Buy: POST ${origin}${watchPath('llms')} with {"regulator":"SEC"}, paid with x402 like the calls above. Regulators: ${watchableRegulators().join(', ')}.`,
     '- Alerts: add "webhook":"https://..." to have them pushed. It must return the challenge Bellwether posts to it, before anything is charged.',
     `- Pick up: GET ${origin}${WATCH_STATUS_PATH}?id=<watch id>. Not priced.`,
-    `- A check that fails is reported as a missed check. A day with no complete check adds a day, up to ${MAX_ADDED_DAYS}. No refunds.`,
+    `- When checks start being missed you are told, and told again when they are complete. A day with no complete check adds a day, up to ${MAX_ADDED_DAYS}.`,
     `- Receipts are signed with Ed25519, for the purchase, every check, every alert and the end. Public key: ${origin}${JWKS_PATH}`,
     '',
   ];

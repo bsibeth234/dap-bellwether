@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS watches (
   days_judged  INTEGER NOT NULL DEFAULT 0,
   missed_days  INTEGER NOT NULL DEFAULT 0,
   added_days   INTEGER NOT NULL DEFAULT 0,
+  down_since   TEXT,                     -- since when its checks have been missed, null while they are complete
   receipt      TEXT,                     -- the signed purchase receipt
   summary      TEXT,                     -- the signed summary, once ended
   ended_at     TEXT
@@ -150,11 +151,11 @@ CREATE TABLE IF NOT EXISTS watch_checks (
 CREATE TABLE IF NOT EXISTS watch_events (
   id              TEXT PRIMARY KEY,      -- built from what happened, so it can be recorded only once
   watch_id        TEXT NOT NULL,
-  kind            TEXT NOT NULL,         -- started | change | check_missed | day_added | ended
+  kind            TEXT NOT NULL,         -- started | change | check_missed | check_restored | day_added | ended
   created_at      TEXT NOT NULL,
   change_id       TEXT,
   change_revision INTEGER,
-  detail          TEXT,                  -- JSON, for a missed check or an added day
+  detail          TEXT,                  -- JSON, for a missed or restored check or an added day
   delivery        TEXT NOT NULL,         -- none | due | sent | failed
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER                -- epoch milliseconds

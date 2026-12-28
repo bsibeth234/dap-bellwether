@@ -30,14 +30,22 @@ const BATCH = 50;
 const iso = (ms) => new Date(ms).toISOString();
 const feedNames = (ids) => ids.map((id) => (sourceById(id) || { name: id }).name);
 
+/** Whether an event is pushed or held for pick up. */
+const PUSH = "CASE WHEN w.webhook IS NULL THEN 'none' ELSE 'due' END";
+/** A watch a check speaks for: running, on this regulator, and bought before the check finished. */
+const OPEN = "w.status = 'active' AND w.regulator = ? AND w.created_at < ?";
+/** A check is incomplete for a watch when any feed it was sold on was not collected, including one since retired. */
+const INCOMPLETE = 'EXISTS (SELECT 1 FROM json_each(w.feeds) f WHERE f.value NOT IN (SELECT value FROM json_each(?)))';
+
 async function inBatches(db, statements) {
   for (let i = 0; i < statements.length; i += BATCH) await db.batch(statements.slice(i, i + BATCH));
 }
 
 /**
  * Signs a record of the last collection run for every regulator, and raises what it means for each watch:
- * one alert per change, one per missed check. One transaction, so a check is never on record without its
- * alerts.
+ * one alert per change, one when its checks start being missed and one when they are complete again. An
+ * outage is told once, not every hour; every missed check in it is still signed and on record. One
+ * transaction, so a check is never on record without its alerts.
  *
  * @returns {Promise<boolean>} whether there was a new run to record
  */
@@ -91,16 +99,24 @@ async function recordRun(db, jwk, nowMs) {
       db
         .prepare('INSERT OR IGNORE INTO watch_checks (regulator, checked_at, status, ok_feeds, failed_feeds, receipt) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(regulator, run.finished_at, status, okFeeds, JSON.stringify(feeds.failed), receipt),
-      // A watch is missed when any feed it was sold on was not collected, including one since retired.
       db
         .prepare(
           `INSERT OR IGNORE INTO watch_events (id, watch_id, kind, created_at, detail, delivery, next_attempt_at)
-           SELECT w.id || ':missed:' || ?, w.id, 'check_missed', ?, ?, CASE WHEN w.webhook IS NULL THEN 'none' ELSE 'due' END, ?
-             FROM watches w
-            WHERE w.status = 'active' AND w.regulator = ? AND w.created_at < ?
-              AND EXISTS (SELECT 1 FROM json_each(w.feeds) f WHERE f.value NOT IN (SELECT value FROM json_each(?)))`
+           SELECT w.id || ':missed:' || ?, w.id, 'check_missed', ?, ?, ${PUSH}, ?
+             FROM watches w WHERE ${OPEN} AND w.down_since IS NULL AND ${INCOMPLETE}`
         )
-        .bind(run.finished_at, at, JSON.stringify({ checked_at: run.finished_at, receipt }), nowMs, regulator, run.finished_at, okFeeds)
+        .bind(run.finished_at, at, JSON.stringify({ checked_at: run.finished_at, receipt }), nowMs, regulator, run.finished_at, okFeeds),
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO watch_events (id, watch_id, kind, created_at, detail, delivery, next_attempt_at)
+           SELECT w.id || ':restored:' || ?, w.id, 'check_restored', ?,
+                  json_object('checked_at', ?, 'missed_since', w.down_since, 'receipt', ?), ${PUSH}, ?
+             FROM watches w WHERE ${OPEN} AND w.down_since IS NOT NULL AND NOT ${INCOMPLETE}`
+        )
+        .bind(run.finished_at, at, run.finished_at, receipt, nowMs, regulator, run.finished_at, okFeeds),
+      db
+        .prepare(`UPDATE watches AS w SET down_since = CASE WHEN ${INCOMPLETE} THEN COALESCE(w.down_since, ?) ELSE NULL END WHERE ${OPEN}`)
+        .bind(okFeeds, run.finished_at, regulator, run.finished_at)
     );
   }
   statements.push(
@@ -108,7 +124,7 @@ async function recordRun(db, jwk, nowMs) {
       .prepare(
         `INSERT OR IGNORE INTO watch_events (id, watch_id, kind, created_at, change_id, change_revision, delivery, next_attempt_at)
          SELECT w.id || ':' || r.change_id || ':' || r.revision, w.id, 'change', ?, r.change_id, r.revision,
-                CASE WHEN w.webhook IS NULL THEN 'none' ELSE 'due' END, ?
+                ${PUSH}, ?
            FROM watches w
            JOIN changes c ON c.regulator = w.regulator AND c.source_id IN (SELECT value FROM json_each(w.feeds))
            JOIN change_revisions r ON r.change_id = c.id
@@ -122,12 +138,15 @@ async function recordRun(db, jwk, nowMs) {
 
 /**
  * Collection itself has stopped: no run has finished for longer than one cycle and an hour. Each watch is
- * told once per gap, because a buyer reading silence as "nothing changed" is the one failure that matters.
+ * told, as for any other missed check, because a buyer reading silence as "nothing changed" is the one
+ * failure that matters.
  */
 async function raiseSilence(db, jwk, nowMs) {
   const { at: last } = await db.prepare('SELECT MAX(checked_at) AS at FROM watch_checks').first();
   if (!last || nowMs - Date.parse(last) <= (CHECK_HOURS + 1) * 3600000) return;
-  const { results: watched } = await db.prepare("SELECT DISTINCT regulator FROM watches WHERE status = 'active'").all();
+  const { results: watched } = await db
+    .prepare("SELECT DISTINCT regulator FROM watches WHERE status = 'active' AND down_since IS NULL")
+    .all();
   const at = iso(nowMs);
   const statements = [];
   for (const { regulator } of watched) {
@@ -136,13 +155,14 @@ async function raiseSilence(db, jwk, nowMs) {
       db
         .prepare(
           `INSERT OR IGNORE INTO watch_events (id, watch_id, kind, created_at, detail, delivery, next_attempt_at)
-           SELECT id || ':silent:' || ?, id, 'check_missed', ?, ?, CASE WHEN webhook IS NULL THEN 'none' ELSE 'due' END, ?
-             FROM watches WHERE status = 'active' AND regulator = ?`
+           SELECT w.id || ':silent:' || ?, w.id, 'check_missed', ?, ?, ${PUSH}, ?
+             FROM watches w WHERE w.status = 'active' AND w.down_since IS NULL AND w.regulator = ?`
         )
-        .bind(last, at, JSON.stringify({ checked_at: null, previous_check_at: last, receipt }), nowMs, regulator)
+        .bind(last, at, JSON.stringify({ checked_at: null, previous_check_at: last, receipt }), nowMs, regulator),
+      db.prepare("UPDATE watches SET down_since = ? WHERE status = 'active' AND down_since IS NULL AND regulator = ?").bind(at, regulator)
     );
   }
-  await inBatches(db, statements);
+  if (statements.length > 0) await db.batch(statements);
 }
 
 /** Whether a check collected every feed a watch was sold on. */
@@ -159,7 +179,10 @@ async function judge(db, jwk, nowMs) {
   if (watches.length === 0) return;
   const oldest = watches.reduce((min, w) => (w.created_at < min ? w.created_at : min), watches[0].created_at);
   const { results: rows } = await db
-    .prepare('SELECT regulator, checked_at, ok_feeds FROM watch_checks WHERE checked_at >= ? ORDER BY checked_at')
+    .prepare(
+      `SELECT regulator, checked_at, ok_feeds FROM watch_checks
+        WHERE checked_at >= ? AND regulator IN (SELECT regulator FROM watches WHERE status = 'active') ORDER BY checked_at`
+    )
     .bind(oldest)
     .all();
   const checks = rows.map((r) => ({ regulator: r.regulator, at: Date.parse(r.checked_at), ok: JSON.parse(r.ok_feeds) }));

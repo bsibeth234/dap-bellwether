@@ -16,12 +16,12 @@ import { fileURLToPath } from 'node:url';
 
 import { TestD1 } from './d1-shim.mjs';
 import { FEED } from './fixtures/test-regulator.mjs';
-import worker from '../src/index.js';
+import worker, { collectsNow } from '../src/index.js';
 import { recordIngestRun, recordSourceHealth, upsertChange } from '../src/db.js';
 import { runIngest } from '../src/ingest.js';
 import { openApiDocument } from '../src/openapi.js';
 import { enabledSources, sourceById } from '../src/sources.js';
-import { handleWatch, parseOrder } from '../src/watch.js';
+import { handleWatch, page, parseOrder } from '../src/watch.js';
 import { runWatches } from '../src/watch-run.js';
 import { checkWebhook } from '../src/webhooks.js';
 import {
@@ -44,6 +44,8 @@ const ORIGIN = 'https://bellwether.dap.solutions';
 const PAY_TO = '0x' + '7a'.repeat(20);
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
+/** The time between collections in the tests that run for weeks. Any gap works: only days are judged. */
+const STEP = 6 * HOUR;
 /** Fifteen minutes after a collection run finished. */
 const T0 = Date.UTC(2026, 11, 1, 12, 15, 0);
 const HOOK = 'https://agent.example.com/alerts?token=secret-token';
@@ -210,9 +212,9 @@ const rows = async (db, sql) => (await db.prepare(sql).all()).results;
 const readWatch = async (env, id, extra = '') => (await call(env, `/api/watch/status?id=${id}${extra}`, { method: 'GET' })).json;
 const kinds = (watch) => watch.events.map((e) => e.type.replace('watch.', ''));
 
-/** Runs every collection and every watch run from one time to another, six hours apart. */
+/** Runs a collection and a watch run every STEP from one time to another. */
 async function pass(db, env, from, to, options = {}) {
-  for (let at = from; at <= to; at += CHECK_HOURS * HOUR) {
+  for (let at = from; at <= to; at += STEP) {
     const plan = typeof options.run === 'function' ? options.run(at) : {};
     if (plan !== null) await collect(db, at, plan);
     await runWatches(env, { now: () => at + 3 * 60000, fetch: options.send || buyer().send });
@@ -288,6 +290,7 @@ test('once listed, each document names its own address, and only the Bazaar addr
     else assert.deepEqual(parseOrder(JSON.stringify(extensions.bazaar.info.input.body)).error, undefined, 'the example order is one we accept');
   }
   assert.ok(WATCH_DESCRIPTION.length < 300 && WATCH_DESCRIPTION.startsWith('Use when'));
+  assert.match(WATCH_DESCRIPTION, /no refunds/, 'said before the payment, not after');
   assert.equal(openApiDocument({ listed: true }).paths[watchPath('catalogue')].post['x-payment-info'].price.amount, '1.00');
 });
 
@@ -369,7 +372,7 @@ test('a regulator is sold only while its last check is complete and recent', asy
 
   const { db, env } = await onSale();
   assert.equal((await call(env, '/api/watch', sec)).status, 402);
-  assert.equal((await call(env, '/api/watch', { ...sec, now: T0 + 13 * HOUR })).status, 503, 'the last check is too old');
+  assert.equal((await call(env, '/api/watch', { ...sec, now: T0 + 3 * HOUR })).status, 503, 'the last check is too old');
 
   const priced = await call(env, '/api/watch', sec);
   await collect(db, T0 + HOUR, { failed: ['us-sec-final-rules'] });
@@ -630,7 +633,7 @@ test('the real ingest writes what the watch reads', async () => {
 
 // ---------------------------------------------------------------- missed checks, added days, the end
 
-test('a failed feed is signed as a miss and the watch is warned on the next run', async () => {
+test('a failed feed is signed as a miss, the watch is warned once, and told when it is back', async () => {
   const { db, env } = await onSale();
   const hook = buyer();
   const { json } = await buy(env, { regulator: 'SEC', webhook: HOOK }, { send: hook.send });
@@ -644,21 +647,44 @@ test('a failed feed is signed as a miss and the watch is warned on the next run'
   assert.deepEqual(receipt.feeds_missed, [sourceById('us-sec-proposed-rules').name]);
   assert.deepEqual(kinds(await readWatch(env, json.watch.id)), ['started', 'check_missed']);
   assert.deepEqual(kinds(await readWatch(env, other.json.watch.id)), ['started'], 'another regulator is not warned');
+
+  // Still down for two more hours, on another feed: the same outage, so nothing more is said.
+  for (const [hour, failed] of [[7, ['us-sec-proposed-rules']], [8, ['us-sec-press']]]) {
+    await collect(db, T0 + hour * HOUR, { failed });
+    await runWatches(env, { now: () => T0 + hour * HOUR + 60000, fetch: hook.send });
+  }
+  assert.equal((await readWatch(env, json.watch.id)).watch.checks_missed_since, iso(T0 + 6 * HOUR));
+  for (const hour of [9, 10]) {
+    await collect(db, T0 + hour * HOUR);
+    await runWatches(env, { now: () => T0 + hour * HOUR + 60000, fetch: hook.send });
+  }
+  const after = await readWatch(env, json.watch.id);
+  assert.deepEqual(kinds(after), ['started', 'check_missed', 'check_restored']);
+  assert.equal(after.events[2].missed_since, iso(T0 + 6 * HOUR));
+  assert.equal((await readReceipt(env, after.events[2].receipt)).status, 'ok');
+  assert.equal(after.watch.checks_missed_since, null);
+  assert.deepEqual(after.checks.map((c) => c.status), ['missed', 'missed', 'missed', 'ok', 'ok'], 'every check in the outage is on record');
+
+  await collect(db, T0 + 11 * HOUR, { failed: ['us-sec-press'] });
+  await runWatches(env, { now: () => T0 + 11 * HOUR + 60000, fetch: hook.send });
+  assert.equal(hook.alerts.filter((a) => a.body.event.type === 'watch.check_missed').length, 2, 'a new outage is a new warning');
 });
 
-test('when collection stops altogether every watch is told once', async () => {
+test('when collection stops altogether every watch is told once, and told when it is back', async () => {
   const { db, env } = await onSale();
   const { json } = await buy(env);
   const last = T0 - 15 * 60000;
-  await runWatches(env, { now: () => last + 7 * HOUR });
+  await runWatches(env, { now: () => last + 2 * HOUR });
   assert.deepEqual(kinds(await readWatch(env, json.watch.id)), ['started'], 'within a cycle and an hour is not yet a silence');
-  for (const later of [7 * HOUR + 60000, 9 * HOUR, 40 * HOUR]) await runWatches(env, { now: () => last + later });
+  for (const later of [2 * HOUR + 60000, 9 * HOUR, 40 * HOUR]) await runWatches(env, { now: () => last + later });
   const watch = await readWatch(env, json.watch.id);
   assert.deepEqual(kinds(watch), ['started', 'check_missed']);
   assert.equal((await readReceipt(env, watch.events[1].receipt)).previous_check_at, iso(last));
   await collect(db, last + 42 * HOUR);
   await runWatches(env, { now: () => last + 42 * HOUR + 60000 });
-  assert.equal((await readWatch(env, json.watch.id)).watch.missed_days, 1, 'the day with no check at all is then judged missed');
+  const back = await readWatch(env, json.watch.id);
+  assert.equal(back.watch.missed_days, 1, 'the day with no check at all is then judged missed');
+  assert.deepEqual(kinds(back).sort(), ['check_missed', 'check_restored', 'day_added', 'started']);
 });
 
 test('a day with no complete check adds a day, and a day with one does not', async () => {
@@ -814,7 +840,7 @@ test('an address that is down is tried once a run, however many alerts wait for 
   assert.equal(hook.alerts.length, 1);
   await runWatches(env, { now: () => T0 + 6 * HOUR + 11 * 60000, fetch: hook.send });
   assert.equal(hook.alerts.length, 2);
-  await runWatches(env, { now: () => T0 + 6 * HOUR + 3 * HOUR, fetch: hook.send });
+  await runWatches(env, { now: () => T0 + 6 * HOUR + 110 * 60000, fetch: hook.send });
   assert.equal(new Set(hook.alerts.map((a) => a.body.event.id)).size, 6, 'and all of them once it is back');
 });
 
@@ -850,7 +876,8 @@ test('only the id opens a watch, and it never shows the webhook, the wallet or t
 
 test('the two crons in wrangler.toml are the ones the Worker tells apart, and each does only its own job', async () => {
   const crons = JSON.parse(/^crons = (\[.*\])$/m.exec(read('wrangler.toml'))[1]);
-  assert.deepEqual(crons, [`0 */${CHECK_HOURS} * * *`, WATCH_CRON]);
+  assert.equal(CHECK_HOURS, 1);
+  assert.deepEqual(crons, ['0 * * * *', WATCH_CRON]);
   assert.ok(!WATCH_CRON.split(' ')[0].split(',').includes('0'), 'never at the minute the ingest starts');
 
   const { db, env } = await onSale();
@@ -872,6 +899,61 @@ test('the two crons in wrangler.toml are the ones the Worker tells apart, and ea
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('collection is hourly only while the watch is on, and every sixth hour while it is off', async () => {
+  const { env } = await onSale();
+  const at = (hour) => ({ cron: '0 * * * *', scheduledTime: Date.UTC(2026, 11, 28, hour, 0, 4) });
+  const hours = (settingsNow) => Array.from({ length: 24 }, (_, hour) => hour).filter((hour) => collectsNow(at(hour), settingsNow));
+  assert.deepEqual(hours({ ...env, WATCH_SIGNING_KEY: undefined }), [0, 6, 12, 18]);
+  assert.equal(hours(env).length, 24);
+  assert.equal(collectsNow({}, {}), true, 'an event with no time collects');
+
+  const original = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched += 1; return new Response(FEED, { status: 200 }); };
+  try {
+    for (const [hour, expected] of [[1, 0], [6, enabledSources().length]]) {
+      const ctx = context();
+      await worker.scheduled(at(hour), { DB: new TestD1() }, ctx);
+      await Promise.all(ctx.jobs);
+      assert.equal(fetched, expected, `hour ${hour}`);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('a buyer can read every check, a page at a time, and misses none', async () => {
+  const { db, env } = await onSale();
+  const { json } = await buy(env);
+  const all = 1100;
+  await db.batch(
+    Array.from({ length: all }, (_, i) =>
+      db.prepare("INSERT INTO watch_checks (regulator, checked_at, status, ok_feeds, failed_feeds, receipt) VALUES ('SEC', ?, 'ok', '[]', '[]', 'r')").bind(iso(T0 + (i + 1) * HOUR))
+    )
+  );
+  const seen = [];
+  let since = '';
+  let pages = 0;
+  do {
+    const answer = await readWatch(env, json.watch.id, since);
+    seen.push(...answer.checks.map((c) => c.checked_at));
+    since = answer.next_since ? `&since=${answer.next_since}` : null;
+    pages += 1;
+  } while (since && pages < 10);
+  assert.equal(pages, 3);
+  assert.equal(new Set(seen).size, all);
+  assert.equal(seen.length, all);
+});
+
+test('a page never ends between two alerts of the same moment', () => {
+  const rows = (...groups) => groups.flatMap(([time, n]) => Array.from({ length: n }, () => ({ time })));
+  const cut = (list) => { const { rows: kept, more } = page(list, (r) => r.time); return [kept.length, more]; };
+  assert.deepEqual(cut(rows(['a', 500])), [500, false]);
+  assert.deepEqual(cut(rows(['a', 499], ['b', 2])), [499, true]);
+  assert.deepEqual(cut(rows(['a', 500], ['b', 1])), [500, true]);
+  assert.deepEqual(cut(rows(['a', 501])), [501, false], 'one moment longer than a page is sent whole');
 });
 
 test('a watch run that fails is logged and breaks nothing', async () => {

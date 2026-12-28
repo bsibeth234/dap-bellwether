@@ -144,7 +144,7 @@ function watchPaths() {
         security: [{}],
         parameters: [
           { name: 'id', in: 'query', required: true, description: 'The watch id from the purchase answer.', schema: { type: 'string', pattern: '^wch_[0-9a-f]{32}$' } },
-          { name: 'since', in: 'query', required: false, description: 'Only what was recorded after this UTC time, for example 2026-10-01T00:00:00Z.', schema: { type: 'string', format: 'date-time' } },
+          { name: 'since', in: 'query', required: false, description: 'Only what was recorded after this UTC time, for example 2026-10-01T00:00:00Z. When an answer carries next_since there is more: ask again with it.', schema: { type: 'string', format: 'date-time' } },
         ],
         responses: {
           '200': { description: 'The watch.', content: { 'application/json': { schema: { type: 'object' } } } },
