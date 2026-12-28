@@ -1,6 +1,6 @@
 # Mutants: Bellwether
 
-Each mutant edits one payment or analytics branch of the change of 4 November 2026 (Use when descriptions, a Bazaar listing on every price, one Analytics Engine data point per answered call) of 25 December 2026 (priced from the first call, B25 to B28) or of 28 December 2026 (the regulator watch, B29 to B45) and must Deny: npm test must fail with the edit applied. A copy with no edit passes first. Run: `node scripts/mutants/run.mjs`.
+Each mutant edits one payment or analytics branch of the change of 4 November 2026 (Use when descriptions, a Bazaar listing on every price, one Analytics Engine data point per answered call) of 25 December 2026 (priced from the first call, B25 to B28) or of 28 December 2026 (the regulator watch, B29 to B48) and must Deny: npm test must fail with the edit applied. A copy with no edit passes first. Run: `node scripts/mutants/run.mjs`.
 
 | Mutant | Defect | Result | First failing tests |
 | --- | --- | --- | --- |
@@ -49,5 +49,8 @@ Each mutant edits one payment or analytics branch of the change of 4 November 20
 | B43 | every address carries a Bazaar listing, so the Bazaar sends buyers to another listing's address | Deny | once listed, each document names its own address, and only the Bazaar address carries a Bazaar listing |
 | B44 | a check that missed a feed counts as complete | Deny | a day with no complete check adds a day, and a day with one does not |
 | B45 | a payment sent with a licence key is taken | Deny | a licence key does not buy a watch, a paid GET is refused, and neither is charged |
+| B46 | an outage is reported again every hour | Deny | a failed feed is signed as a miss, the watch is warned once, and told when it is back |
+| B47 | every regulator is collected hourly although no watch can be sold | Deny | collection is hourly only while the watch is on, and every sixth hour while it is off |
+| B48 | a buyer with many checks is not told there are more | Deny | a buyer can read every check, a page at a time, and misses none |
 
-All 45 Deny.
+All 48 Deny.
