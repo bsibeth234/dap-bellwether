@@ -1,0 +1,11 @@
+{
+  "id": "B44",
+  "description": "a check that missed a feed counts as complete",
+  "edits": [
+    {
+      "file": "src/watch-run.js",
+      "find": "return feeds.every((id) => check.ok.includes(id));",
+      "replace": "return feeds.some((id) => check.ok.includes(id));"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "B45",
+  "description": "a payment sent with a licence key is taken",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (presentedKey(request).status !== 'none') {",
+      "replace": "if (presentedKey(request).status === 'never') {"
+    }
+  ]
+}

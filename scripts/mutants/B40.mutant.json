@@ -1,0 +1,11 @@
+{
+  "id": "B40",
+  "description": "two overlapping runs send the same alert",
+  "edits": [
+    {
+      "file": "src/watch-run.js",
+      "find": "AND delivery = 'due' AND attempts = ? RETURNING id",
+      "replace": "AND delivery = 'due' AND attempts >= ? RETURNING id"
+    }
+  ]
+}

@@ -47,7 +47,7 @@ async function withOption(response, change) {
 test('the live check passes against the Worker this code builds, with the production settings', async () => {
   const outcome = await checkLive(ORIGIN, { fetch: workerFetch(production()), attempts: 1, waitMs: 0 });
   assert.equal(outcome.ok, true, report(ORIGIN, outcome));
-  assert.deepEqual(outcome.results.map((r) => r.ok), [true, true, true, true]);
+  assert.deepEqual(outcome.results.map((r) => r.ok), [true, true, true, true, true]);
   assert.match(outcome.results[2].detail, /^10000 on eip155:8453 to 0xa590d98bbee97533bd7dfed19c0a89ffeeeb1384$/);
 });
 
@@ -107,7 +107,7 @@ test('the live check fails when /llms.txt or /openapi.json is missing or wrong',
   const down = async () => {
     throw new Error('connect ECONNREFUSED');
   };
-  assert.deepEqual((await checkOnce(ORIGIN, { fetch: down })).map((r) => r.ok), [false, false, false, false]);
+  assert.deepEqual((await checkOnce(ORIGIN, { fetch: down })).map((r) => r.ok), [false, false, false, false, false]);
 });
 
 test('the live check retries while the edge still serves the previous version, then gives up', async () => {
@@ -141,7 +141,7 @@ test('the live check fails when the first call on /mcp is answered, or asks anot
   };
   for (const [name, change] of Object.entries(cases)) {
     const results = await checkOnce(ORIGIN, { fetch: workerFetch(production(), (path, r) => (path === '/mcp' ? change(r) : r)) });
-    assert.deepEqual(results.map((r) => r.ok), [true, true, true, false], name);
+    assert.deepEqual(results.map((r) => r.ok), [true, true, true, false, true], name);
     assert.ok(results[3].name.includes(PAID_TOOL));
   }
 });

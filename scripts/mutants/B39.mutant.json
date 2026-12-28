@@ -1,0 +1,11 @@
+{
+  "id": "B39",
+  "description": "a feed that never comes back keeps a watch open for ever",
+  "edits": [
+    {
+      "file": "src/watch-run.js",
+      "find": "if (added >= MAX_ADDED_DAYS) continue;",
+      "replace": "if (added >= 10 * MAX_ADDED_DAYS) continue;"
+    }
+  ]
+}

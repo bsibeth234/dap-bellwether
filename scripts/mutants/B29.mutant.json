@@ -1,0 +1,11 @@
+{
+  "id": "B29",
+  "description": "the watch cron falls through and collects every regulator every ten minutes",
+  "edits": [
+    {
+      "file": "src/index.js",
+      "find": "if (event && event.cron === WATCH_CRON) {",
+      "replace": "if (event && event.cron === 'never') {"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "B43",
+  "description": "every address carries a Bazaar listing, so the Bazaar sends buyers to another listing's address",
+  "edits": [
+    {
+      "file": "src/pricing.js",
+      "find": "...(state.listed && listing === 'bazaar' ?",
+      "replace": "...(state.listed ?"
+    }
+  ]
+}

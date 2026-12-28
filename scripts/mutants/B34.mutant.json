@@ -1,0 +1,11 @@
+{
+  "id": "B34",
+  "description": "a payment nobody confirmed is recorded as a sale",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "(settlement.success === true ? 'settled' : 'pending') : 'unconfirmed';",
+      "replace": "(settlement.success === true ? 'settled' : 'pending') : 'settled';"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "B37",
+  "description": "a webhook's redirect is followed to an address that was never proven",
+  "edits": [
+    {
+      "file": "src/webhooks.js",
+      "find": "redirect: 'manual',",
+      "replace": "redirect: 'follow',"
+    }
+  ]
+}

@@ -136,7 +136,7 @@ function noteUsage(env, ctx, day, tool, outcome) {
  * as UTF-8. `max` is Infinity while the paid tier is off, so nothing that was
  * answered before is refused now.
  */
-async function readCapped(request, max) {
+export async function readCapped(request, max) {
   const declared = request.headers.get('content-length');
   if (declared !== null && /^\d+$/.test(declared.trim()) && Number(declared) > max) return null;
   if (request.body === null) return '';

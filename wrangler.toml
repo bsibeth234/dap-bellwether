@@ -20,8 +20,14 @@ custom_domain = true
 # Four times a day. Regulators publish on business hours in four time zones,
 # and six hourly collection keeps the connector fresh without hammering
 # anyone's website. Raise the cadence only if a user actually notices the lag.
+#
+# The second cron runs the regulator watches (src/watch-run.js) every ten
+# minutes, clear of the hour. It collects nothing: it reads the last run, raises
+# and sends alerts, and does nothing at all while the watch is off. It must
+# match WATCH_CRON in src/watch-config.js, which is how the Worker tells the two
+# apart; a test holds them together.
 [triggers]
-crons = ["0 */6 * * *"]
+crons = ["0 */6 * * *", "3,13,23,33,43,53 * * * *"]
 
 # Create with:
 #   npx wrangler d1 create bellwether
@@ -67,5 +73,11 @@ invocation_logs = false
 # this changes nothing on its own. The secrets that switch it on are
 # X402_PAY_TO, CDP_API_KEY_ID, CDP_API_KEY_SECRET and ALLOWANCE_KEY, set with
 # wrangler secret put and never written here. README, "The paid tier".
+#
+# The regulator watch (src/watch-config.js) is off until the secret
+# WATCH_SIGNING_KEY is set (scripts/watch-on.sh). WATCH_LISTED then decides
+# whether anything names it: while it is "false" the watch can be bought at its
+# address, and no document or directory listing mentions it.
 [vars]
+WATCH_LISTED = "false"
 X402_NETWORKS = "eip155:8453"

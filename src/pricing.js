@@ -26,6 +26,7 @@ import { usdcFor } from './x402/networks.ts';
 import { DATE_INPUT, RECORD_ID, TOOLS } from './tools.js';
 import { d1ReplayGuard } from './claims.js';
 import { describeApi } from './descriptions.js';
+import { WATCH_DESCRIPTION, WATCH_PRICE, watchEndpoints, watchState, watchableRegulators } from './watch-config.js';
 import EXAMPLES from './bazaar-examples.json' with { type: 'json' };
 
 /** The priced tools. Every other tool and message is not priced. */
@@ -180,6 +181,39 @@ function apiRoutes() {
   });
 }
 
+/**
+ * The regulator watch at each of its addresses, once it is on. GET is priced so a directory that probes an
+ * address with one reads the price; an order is a POST. Only the Bazaar's own address carries a Bazaar
+ * listing, and only once the watch is listed: the Bazaar indexes whichever address settles a payment, so a
+ * listing on the others would send Bazaar buyers to an address that says they came from somewhere else.
+ */
+function watchRoutes(env) {
+  const state = watchState(env);
+  if (state.status === 'off') return [];
+  return watchEndpoints().map(({ listing, path }) => ({
+    path,
+    methods: ['GET', 'POST'],
+    price: WATCH_PRICE,
+    description: WATCH_DESCRIPTION,
+    mimeType: 'application/json',
+    ...(state.listed && listing === 'bazaar' ? { discovery: watchDiscovery() } : {}),
+  }));
+}
+
+function watchDiscovery() {
+  return {
+    input: { method: 'POST', body: { regulator: watchableRegulators()[0] } },
+    inputSchema: {
+      properties: {
+        regulator: { type: 'string', enum: watchableRegulators(), description: 'The regulator to watch.' },
+        webhook: { type: 'string', description: 'Optional https address alerts are pushed to. It must return the challenge Bellwether posts to it. Without one, alerts are picked up by id.' },
+      },
+      required: ['regulator'],
+    },
+    output: { type: 'json' },
+  };
+}
+
 function networkLabel(env) {
   const first = String(env.X402_NETWORKS || 'eip155:84532').split(',')[0].trim();
   try {
@@ -199,6 +233,8 @@ const SETTINGS = [
   'CDP_API_KEY_ID',
   'CDP_API_KEY_SECRET',
   'ALLOWANCE_KEY',
+  'WATCH_SIGNING_KEY',
+  'WATCH_LISTED',
 ];
 
 /**
@@ -249,7 +285,7 @@ function build(env, overrides) {
   const options = {
     ...SERVICE,
     tags: [...SERVICE.tags],
-    routes: apiRoutes(),
+    routes: [...apiRoutes(), ...watchRoutes(env)],
     mcp: { path: '/mcp', tools: meteredTools() },
     docsUrl: 'https://bellwether.dap.solutions/openapi.json',
     replayGuard: d1ReplayGuard(() => env.DB, claimKey, now),
