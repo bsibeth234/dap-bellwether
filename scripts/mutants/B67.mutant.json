@@ -1,0 +1,11 @@
+{
+  "id": "B67",
+  "description": "anything after spt_ is put into an address at Stripe",
+  "edits": [
+    {
+      "file": "src/stripe.js",
+      "find": "const TOKEN = /^spt_[A-Za-z0-9_]{4,180}$/;",
+      "replace": "const TOKEN = /^spt_./;"
+    }
+  ]
+}

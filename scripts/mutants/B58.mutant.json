@@ -1,0 +1,11 @@
+{
+  "id": "B58",
+  "description": "a token Stripe says cannot pay goes on to the webhook and the charge",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (checked.outcome === 'refused') return await refused(",
+      "replace": "if (checked.outcome === 'never') return await refused("
+    }
+  ]
+}

@@ -4,8 +4,8 @@
   "edits": [
     {
       "file": "src/watch.js",
-      "find": "if (order.webhook && !(await proveWebhook(order.webhook, send))) {",
-      "replace": "if (order.webhook && !(await proveWebhook(order.webhook, send)) && false) {"
+      "find": "if (order.webhook && !(await proveWebhook(order.webhook, send))) return { refusal: webhookNotProven() };",
+      "replace": "void webhookNotProven;"
     }
   ]
 }

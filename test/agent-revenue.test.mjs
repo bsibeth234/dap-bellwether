@@ -20,7 +20,7 @@
  *   6. A listing is the same whatever the caller asked, so it carries nothing of the caller's.
  *   7. One Workers Analytics Engine data point per answered call on the API and on MCP tools/call, in the
  *      layout every DAP surface writes (src/agent-events.js, surface bellwether): the tool, the outcome
- *      (paid, licensed, free, challenged, refused, error), a one way hash of the paying wallet, its network,
+ *      (paid, licensed, free, challenged, refused, error), a one way hash of the paying wallet or card, its network,
  *      the rail, the amount paid, the status, and 1.
  *   8. A data point never holds the wallet address, the query or the licence key. Fuzzed.
  *   9. Without the binding nothing is written and nothing fails, and a write that throws never touches an
@@ -64,7 +64,7 @@ const MCP_PRICE = '$0.01 USDC on Base per call via x402. A call that fails is ne
 const API_PRICE = '$0.01 USDC on Base per call via x402';
 const DASH = /[\u2010-\u2015-]/;
 const ANALYTICS_SENTENCE =
-  'Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key.';
+  'Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet or card. It never holds the query, the network address, the wallet address or the licence key.';
 
 async function seededDb() {
   const db = new TestD1();

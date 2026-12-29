@@ -4,8 +4,8 @@
   "edits": [
     {
       "file": "src/watch.js",
-      "find": "if (presentedKey(request).status !== 'none') {",
-      "replace": "if (presentedKey(request).status === 'never') {"
+      "find": "if (presentedKey({ headers: others }).status !== 'none') {",
+      "replace": "if (presentedKey({ headers: others }).status === 'never') {"
     }
   ]
 }

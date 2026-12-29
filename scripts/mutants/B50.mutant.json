@@ -1,0 +1,11 @@
+{
+  "id": "B50",
+  "description": "a card price the buyer has changed is taken as ours",
+  "edits": [
+    {
+      "file": "src/mpp.js",
+      "find": "if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;",
+      "replace": "void timingSafeEqual;"
+    }
+  ]
+}

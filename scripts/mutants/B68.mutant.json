@@ -1,0 +1,11 @@
+{
+  "id": "B68",
+  "description": "a key refused after a try that may have charged is treated as no charge",
+  "edits": [
+    {
+      "file": "src/stripe.js",
+      "find": "return { outcome: mayHaveRun ? 'unknown' : 'unavailable' };\n    }",
+      "replace": "return { outcome: 'unavailable' };\n    }"
+    }
+  ]
+}

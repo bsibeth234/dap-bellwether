@@ -1,0 +1,11 @@
+{
+  "id": "B54",
+  "description": "each new try of a charge can charge the card again",
+  "edits": [
+    {
+      "file": "src/stripe.js",
+      "find": "call(card, send, '/payment_intents', { form, idempotencyKey });",
+      "replace": "call(card, send, '/payment_intents', { form, idempotencyKey: `${idempotencyKey}${tries}` });"
+    }
+  ]
+}

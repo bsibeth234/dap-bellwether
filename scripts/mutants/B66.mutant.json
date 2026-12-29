@@ -1,0 +1,11 @@
+{
+  "id": "B66",
+  "description": "a card payment Stripe has not finished is counted as a sale",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "const paid = charge.outcome === 'succeeded';",
+      "replace": "const paid = charge.outcome !== 'unknown';"
+    }
+  ]
+}

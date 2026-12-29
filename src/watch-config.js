@@ -4,6 +4,8 @@
  * A watch is one payment of $1.00 for 30 days on one regulator. Everything that states a price, a
  * period or an address for it reads this file, so no two documents can disagree.
  *
+ * Paid with x402, and by card as well once Stripe's settings are there (stripe.js).
+ *
  * Two switches, both off in a fresh copy:
  *   WATCH_SIGNING_KEY   a secret, the Ed25519 private key (a JWK) every receipt is signed with. Without
  *                       it the watch does not exist: its addresses answer 404 like any unknown path.
@@ -13,8 +15,9 @@
  */
 
 import { enabledSources } from './sources.js';
+import { cardState } from './stripe.js';
 
-/** One payment, in US dollars, settled in USDC. */
+/** One payment, in US dollars: settled in USDC, or charged to a card. The same either way. */
 export const WATCH_PRICE = '$1.00';
 /** Days one payment buys. */
 export const WATCH_DAYS = 30;
@@ -71,7 +74,7 @@ const KEY_PART = /^[A-Za-z0-9_-]{43}$/;
  *
  * @returns {{ status: 'off', listed: false } |
  *           { status: 'misconfigured', listed: false, reason: string } |
- *           { status: 'on', listed: boolean, jwk: { kty: string, crv: string, x: string, d: string } }}
+ *           { status: 'on', listed: boolean, cards: boolean, jwk: { kty: string, crv: string, x: string, d: string } }}
  */
 export function watchState(env) {
   const raw = env && typeof env.WATCH_SIGNING_KEY === 'string' ? env.WATCH_SIGNING_KEY.trim() : '';
@@ -88,12 +91,16 @@ export function watchState(env) {
   return {
     status: 'on',
     listed: String(env.WATCH_LISTED || '').trim().toLowerCase() === 'true',
+    cards: cardState(env).status === 'on',
     jwk: { kty: 'OKP', crv: 'Ed25519', x: jwk.x, d: jwk.d },
   };
 }
 
-/** One line an agent reads before it buys, under 300 characters. */
-export const WATCH_DESCRIPTION =
-  'Use when your agent must know when a financial regulator publishes or amends something, without polling. ' +
-  `Watches one regulator for ${WATCH_DAYS} days, checked every hour, with alerts and signed receipts. ` +
-  `${WATCH_PRICE} USDC on Base via x402, paid once, no refunds. A refused request is never charged.`;
+/** One line an agent reads before it buys, under 300 characters. It names a card only while one is taken. */
+export function watchDescription(cards) {
+  return (
+    'Use when your agent must know when a financial regulator publishes or amends something, without polling. ' +
+    `Watches one regulator for ${WATCH_DAYS} days, checked hourly, with alerts and signed receipts. ` +
+    `${WATCH_PRICE} once, ${cards ? 'in USDC on Base via x402 or by card via Stripe' : 'in USDC on Base via x402'}, no refunds. A refused request is never charged.`
+  );
+}

@@ -1,0 +1,11 @@
+{
+  "id": "B64",
+  "description": "Stripe is given the id that reads the watch",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "watch: row.id.slice(0, 12)",
+      "replace": "watch: row.id"
+    }
+  ]
+}

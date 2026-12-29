@@ -1,0 +1,11 @@
+{
+  "id": "B52",
+  "description": "a card price for one regulator buys another",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "description === cardPurpose(order.regulator)",
+      "replace": "typeof description === 'string'"
+    }
+  ]
+}

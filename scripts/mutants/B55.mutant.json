@@ -1,0 +1,11 @@
+{
+  "id": "B55",
+  "description": "a declined card keeps its watch",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "    await removeWatch(env, row.id);\n    return refused('verification-failed', charge",
+      "replace": "    void removeWatch;\n    return refused('verification-failed', charge"
+    }
+  ]
+}

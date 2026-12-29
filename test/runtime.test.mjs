@@ -4,8 +4,8 @@
  *
  * The other tests run the same code on Node with SQLite. This one is for what only the real engine can say:
  * that it signs and verifies Ed25519, that D1 takes the watch's SQL, that both crons arrive as expected and
- * that alerts leave the Worker. Everything outside it is played here: the regulators' feeds, the payment
- * service and the buyer's server. No network and no money.
+ * that alerts leave the Worker, and that a card is priced and charged. Everything outside it is played here: the
+ * regulators' feeds, the payment service, Stripe and the buyer's server. No network and no money.
  *
  * Skipped where Miniflare is not installed. In CI it must run: a skip there is a failure.
  */
@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
+import { grant, stripeStandIn } from './fixtures/stripe.mjs';
 import { enabledSources, sourceById } from '../src/sources.js';
 import { WATCH_CRON } from '../src/watch-config.js';
 
@@ -71,6 +72,8 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
   const down = new Set();
   const settled = [];
   const posts = [];
+  const stripeKey = `rk_live_${'A1b2'.repeat(10)}`;
+  const stripe = stripeStandIn({ key: stripeKey, tokens: { spt_engine: grant(Date.now()) }, faults: ['lost'], Reply: miniflare.Response });
   const outside = async (request) => {
     const url = request.url;
     if (titles[url]) return down.has(url) ? new miniflare.Response('down', { status: 503 }) : new miniflare.Response(feed(titles[url]));
@@ -80,6 +83,10 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
       if (url.endsWith('/verify')) return miniflare.Response.json({ isValid: true, payer });
       settled.push(paymentRequirements.amount);
       return miniflare.Response.json({ success: true, transaction: `0x${'cd'.repeat(32)}`, network: paymentRequirements.network, payer, amount: paymentRequirements.amount });
+    }
+    if (url.startsWith('https://api.stripe.com/')) {
+      const body = request.method === 'POST' ? await request.text() : undefined;
+      return stripe.send(url, { method: request.method, headers: Object.fromEntries(request.headers), body }).catch(() => new miniflare.Response('lost', { status: 502 }));
     }
     if (url === HOOK) {
       const body = await request.json();
@@ -108,6 +115,8 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
             ALLOWANCE_KEY: text('k'.repeat(64)),
             WATCH_SIGNING_KEY: text(JSON.stringify({ kty, crv, x, d })),
             WATCH_LISTED: text('false'),
+            STRIPE_SECRET_KEY: text(stripeKey),
+            STRIPE_PROFILE_ID: text('profile_61TestBellwether'),
           },
         },
         dev: { outboundService: { type: 'fetcher', handler: outside } },
@@ -134,7 +143,7 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
       mf.dispatchFetch(`${ORIGIN}/api/watch/llms`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ regulator: 'SEC', webhook: HOOK }) });
 
     const health = await (await get('/health')).json();
-    assert.deepEqual(health.watch, { status: 'on', listed: false }, 'the engine signs, verifies and finds its tables');
+    assert.deepEqual(health.watch, { status: 'on', listed: false, cards: { status: 'on', livemode: true } }, 'the engine signs, verifies and finds its tables');
     assert.equal((await order()).status, 503, 'not on sale before a first check');
     await collect();
 
@@ -169,6 +178,24 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
     };
     assert.equal(verified(answer.receipt).payment.settlement, 'settled');
 
+    // The same thing by card, on another regulator. The first answer from Stripe is lost on the way.
+    const cardOrder = (headers = {}) => mf.dispatchFetch(`${ORIGIN}/api/watch/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: '{"regulator":"FCA"}' });
+    const offered = await cardOrder();
+    assert.equal(offered.status, 402, await offered.text());
+    const challenge = Object.fromEntries([...offered.headers.get('WWW-Authenticate').matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    const byCard = { Authorization: `Payment ${Buffer.from(JSON.stringify({ challenge, payload: { spt: 'spt_engine' } })).toString('base64url')}` };
+    const cardAnswers = [];
+    for (let i = 0; i < 2; i += 1) {
+      const sale = await cardOrder(byCard);
+      const said = await sale.json();
+      assert.equal(sale.status, 200, JSON.stringify(said));
+      assert.equal(JSON.parse(Buffer.from(sale.headers.get('Payment-Receipt'), 'base64url')).reference, stripe.seen.charged[0].id);
+      cardAnswers.push(said);
+    }
+    assert.equal(cardAnswers[0].watch.id, cardAnswers[1].watch.id);
+    assert.equal(verified(cardAnswers[0].receipt).payment.rail, 'stripe');
+    assert.equal(stripe.seen.charged.length, 1, 'charged once');
+
     // Something new, then an outage, then the feed is back.
     const press = sourceById('us-sec-press').feedUrl;
     titles[press].push('A new rule');
@@ -190,7 +217,7 @@ test('a watch is bought, alerted, warned and receipted on the real engine', { sk
 
     const db = await mf.getD1Database('DB');
     const { results: sales } = await db.prepare(statements(read('scripts/watch-sales.sql'))[0]).all();
-    assert.deepEqual(sales.map((s) => [s.listing, s.settlement, s.watches]), [['llms', 'settled', 1]]);
+    assert.deepEqual(sales.map((s) => [s.listing, s.rail, s.settlement, s.watches]).sort(), [['llms', 'x402', 'settled', 1], ['stripe', 'stripe', 'settled', 1]]);
 
     // The end, thirty days on: the sale is moved into the past rather than the clock into the future.
     const past = (days) => new Date(Date.now() - days * 86400000).toISOString();

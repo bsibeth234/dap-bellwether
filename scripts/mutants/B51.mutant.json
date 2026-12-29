@@ -1,0 +1,11 @@
+{
+  "id": "B51",
+  "description": "a card price is still paid after it has expired",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (challenge.expiresAt <= now()) return refused(",
+      "replace": "if (challenge.expiresAt <= 0) return refused("
+    }
+  ]
+}

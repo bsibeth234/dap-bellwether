@@ -1,0 +1,11 @@
+{
+  "id": "B61",
+  "description": "a card payment refused before any charge cannot be sent again",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (row === null) await guard.release(claim);",
+      "replace": "void row;"
+    }
+  ]
+}

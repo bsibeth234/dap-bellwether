@@ -1,0 +1,11 @@
+{
+  "id": "B59",
+  "description": "a settled card sale is marked down by a later answer",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": " AND settlement <> 'settled'\"",
+      "replace": "\""
+    }
+  ]
+}

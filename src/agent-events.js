@@ -9,10 +9,11 @@
  *   blob1    surface   bellwether
  *   blob2    tool      the tool or endpoint name, never an input
  *   blob3    outcome   paid | licensed | free | challenged | refused | error
- *   blob4    payer     a one way hash of the paying wallet, empty when nobody paid. Never the address.
- *   blob5    network   CAIP-2 network of a payment, empty otherwise
+ *   blob4    payer     a one way hash of the paying wallet or card, empty when nobody paid. Never the address.
+ *   blob5    network   CAIP-2 network of a payment, stripe for a card, empty otherwise
  *   blob6    rail      api | mcp
- *   double1  amount    atomic USDC settled (6 decimals), 0 when nothing was paid
+ *   double1  amount    atomic USDC settled (6 decimals), 0 when nothing was paid. A card payment is written in
+ *                      the same millionths of a dollar, so a sum over both is a sum in dollars
  *   double2  status    the HTTP status the caller received
  *   double3  1         one call
  *
@@ -91,6 +92,12 @@ export function recordHttpCall(env, ctx, { tool, rail, response, licensed = fals
     amount: s ? Number(s.amount || 0) : 0,
     status: response.status,
   });
+}
+
+/** Records one sale paid by card. payer is a one way hash, or empty. */
+export function recordCardSale(env, { tool, payer, network, amount }) {
+  if (!env || !env.AGENT_CALLS) return false;
+  return writeAgentCall(env.AGENT_CALLS, { tool, outcome: 'paid', rail: 'api', payer, network, amount, status: 200 });
 }
 
 /**

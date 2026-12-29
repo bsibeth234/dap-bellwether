@@ -1,0 +1,11 @@
+{
+  "id": "B57",
+  "description": "a test key sells real watches for nothing",
+  "edits": [
+    {
+      "file": "src/stripe.js",
+      "find": "if (!livemode && read('STRIPE_TEST_MODE').toLowerCase() !== 'true')",
+      "replace": "if (!livemode && read('STRIPE_TEST_MODE') === 'never')"
+    }
+  ]
+}

@@ -28,6 +28,7 @@ import { renderLanding } from './landing.js';
 import { serveAsset } from './assets.js';
 import { handleWatch, watchStoreReady } from './watch.js';
 import { runWatches } from './watch-run.js';
+import { cardState } from './stripe.js';
 import { IDLE_CHECK_HOURS, JWKS_PATH, WATCH_CRON, WATCH_PATH, watchState } from './watch-config.js';
 import { canSign, publicKeys } from './receipts.js';
 
@@ -102,7 +103,9 @@ async function watchHealth(env) {
   if (state.status === 'misconfigured') return { status: 'misconfigured', reason: state.reason };
   if (!(await canSign(state.jwk))) return { status: 'misconfigured', reason: 'WATCH_SIGNING_KEY cannot sign a receipt that verifies.' };
   if (!(await watchStoreReady(env.DB))) return { status: 'degraded', reason: 'The watch tables are missing. Run npm run db:migrate.' };
-  return { status: 'on', listed: state.listed };
+  // Cards are a second way to pay. A wrong setting stops them alone: the watch still sells with x402.
+  const cards = cardState(env);
+  return { status: 'on', listed: state.listed, cards: { status: cards.status, ...(cards.reason ? { reason: cards.reason } : {}), ...(cards.status === 'on' ? { livemode: cards.livemode } : {}) } };
 }
 
 export default {

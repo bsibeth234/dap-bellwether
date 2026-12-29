@@ -4,8 +4,8 @@
   "edits": [
     {
       "file": "src/watch.js",
-      "find": "(settlement.success === true ? 'settled' : 'pending') : 'unconfirmed';",
-      "replace": "(settlement.success === true ? 'settled' : 'pending') : 'settled';"
+      "find": "  if (!settlement) return { how: 'unconfirmed', transaction: null, payer: null };",
+      "replace": "  if (!settlement) return { how: 'settled', transaction: null, payer: null };"
     }
   ]
 }

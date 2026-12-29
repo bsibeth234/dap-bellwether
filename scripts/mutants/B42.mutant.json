@@ -4,8 +4,8 @@
   "edits": [
     {
       "file": "src/openapi.js",
-      "find": "...(watch.listed ? watchPaths() : {}),",
-      "replace": "...watchPaths(),"
+      "find": "...(watch.listed ? watchPaths(Boolean(watch.cards)) : {}),",
+      "replace": "...watchPaths(Boolean(watch.cards)),"
     }
   ]
 }
