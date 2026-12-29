@@ -78,8 +78,9 @@ invocation_logs = false
 #
 # The regulator watch (src/watch-config.js) is off until the secret
 # WATCH_SIGNING_KEY is set (scripts/watch-on.sh). WATCH_LISTED then decides
-# whether anything names it: while it is "false" the watch can be bought at its
-# address, and no document or directory listing mentions it.
+# whether anything names it: this page, llms.txt, OpenAPI, x402 discovery, the
+# MCP instructions and the Bazaar. Set to "false", the watch can still be bought
+# at its address, and no document or directory listing mentions it.
 [vars]
-WATCH_LISTED = "false"
+WATCH_LISTED = "true"
 X402_NETWORKS = "eip155:8453"

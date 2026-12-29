@@ -224,7 +224,7 @@ export default {
 
       // The origin is taken from the request so the page advertises whichever
       // hostname the visitor arrived on, custom domain or workers.dev.
-      return new Response(renderLanding(url.origin, pricingSummary(pricingFor(env))), { headers });
+      return new Response(renderLanding(url.origin, pricingSummary(pricingFor(env)), watchState(env)), { headers });
     }
 
     return new Response('Not found', { status: 404 });

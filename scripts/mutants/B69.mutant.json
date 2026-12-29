@@ -1,0 +1,11 @@
+{
+  "id": "B69",
+  "description": "the front page names the watch while it is not listed",
+  "edits": [
+    {
+      "file": "src/landing.js",
+      "find": "  if (!watch.listed || !isPriced(pricing)) return '';",
+      "replace": "  if (!isPriced(pricing)) return '';"
+    }
+  ]
+}

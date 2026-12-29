@@ -1,0 +1,11 @@
+{
+  "id": "B70",
+  "description": "the front page says a card is taken while none is",
+  "edits": [
+    {
+      "file": "src/landing.js",
+      "find": "paid in USDC with x402${watch.cards ? ' or by card through Stripe' : ''}",
+      "replace": "paid in USDC with x402 or by card through Stripe"
+    }
+  ]
+}
