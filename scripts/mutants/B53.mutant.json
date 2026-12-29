@@ -1,0 +1,11 @@
+{
+  "id": "B53",
+  "description": "one card price is paid by two cards",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "guard.claim(claim, challenge.expiresAt + 60000)",
+      "replace": "guard.claim(claim + token, challenge.expiresAt + 60000)"
+    }
+  ]
+}

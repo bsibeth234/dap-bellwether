@@ -37,8 +37,9 @@ function instructionsFor(env) {
   const pricing = pricingInstructions(pricingFor(env));
   if (!pricing) return INSTRUCTIONS;
   // The watch is bought over HTTPS, at the address that says the buyer came from here.
-  const watch = watchState(env).listed
-    ? ` To be told when one regulator publishes, rather than ask, buy a regulator watch: ${WATCH_PRICE} for ${WATCH_DAYS} days, POST https://bellwether.dap.solutions${watchPath('registry')} with {"regulator":"SEC"}, paid with x402.`
+  const { listed, cards } = watchState(env);
+  const watch = listed
+    ? ` To be told when one regulator publishes, rather than ask, buy a regulator watch: ${WATCH_PRICE} for ${WATCH_DAYS} days, POST https://bellwether.dap.solutions${watchPath('registry')} with {"regulator":"SEC"}, paid with x402${cards ? ' or by card' : ''}.`
     : '';
   return `${INSTRUCTIONS} ${pricing}${watch}`;
 }

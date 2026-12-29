@@ -1,0 +1,11 @@
+{
+  "id": "B49",
+  "description": "a card is asked ten dollars",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "const CARD_AMOUNT = usdToAtomic(WATCH_PRICE, 2);",
+      "replace": "const CARD_AMOUNT = usdToAtomic(WATCH_PRICE, 3);"
+    }
+  ]
+}

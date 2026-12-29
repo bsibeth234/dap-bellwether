@@ -80,6 +80,10 @@ invocation_logs = false
 # WATCH_SIGNING_KEY is set (scripts/watch-on.sh). WATCH_LISTED then decides
 # whether anything names it: while it is "false" the watch can be bought at its
 # address, and no document or directory listing mentions it.
+#
+# The watch also takes cards once the secrets STRIPE_SECRET_KEY and
+# STRIPE_PROFILE_ID are set (scripts/cards-on.sh, src/stripe.js). Never set
+# STRIPE_TEST_MODE here: with a test key, a test card would buy a real watch.
 [vars]
 WATCH_LISTED = "false"
 X402_NETWORKS = "eip155:8453"

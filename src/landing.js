@@ -93,7 +93,7 @@ export const PRIVACY = {
   rows: [
     [
       'What is stored',
-      'Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the payment claims described below. Nothing is counted per caller. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.',
+      'Regulatory publications retrieved from public regulator websites: title, link, summary, publication date and revision history. A daily total of calls per tool, with no caller attached, so we know what the service is used for. Each answered call also adds one record to Cloudflare Workers Analytics Engine: the tool, the outcome, the amount paid, the time and, for a paid call, a one way hash of the paying wallet or card. It never holds the query, the network address, the wallet address or the licence key. While the paid tier is on, the payment claims described below. Nothing is counted per caller. For a licensed institution, its licence record and daily counts, also described below. Nothing else a user sends is written to the database.',
     ],
     [
       'What is received',
@@ -105,7 +105,7 @@ export const PRIVACY = {
     ],
     [
       'Regulator watches',
-      "A watch, once bought, is the one thing here that remembers a buyer, and it is an exception to the rows above. It keeps the regulator, the address it was bought at, its dates, its signed receipts, a one way hash of the paying wallet and the payment's transaction, which is public on Base and shows the wallet that paid. If the buyer gives a webhook address, alerts are posted to it, and it is removed once the watch is over and its last alert is sent. Alerts are deleted 90 days after a watch ends. The rest is kept as the record of the sale. Whoever holds a watch's id can read the watch, but never its webhook.",
+      "A watch, once bought, is the one thing here that remembers a buyer, and it is an exception to the rows above. It keeps the regulator, the address it was bought at, its dates, its signed receipts, a one way hash of the paying wallet or card and the payment's transaction. A transaction paid in USDC is public on Base and shows the wallet that paid. A card is charged by Stripe under its own terms: the card number never reaches this service, and Stripe is told the regulator watched and part of the watch's id. If the buyer gives a webhook address, alerts are posted to it, and it is removed once the watch is over and its last alert is sent. Alerts are deleted 90 days after a watch ends. The rest is kept as the record of the sale. Whoever holds a watch's id can read the watch, but never its webhook.",
     ],
     [
       'Licences',
@@ -121,7 +121,7 @@ export const PRIVACY = {
     ],
     [
       'Third party sharing',
-      "We do not sell personal information. Regulatory records are answered by paid call or under a licence. This page loads no third party fonts, no advertising and no cross site trackers. The only third party request it makes is the analytics beacon described above. A paid call's payment authorization goes to Coinbase's x402 facilitator, which verifies it and settles the transfer on the Base network, where the transfer is public. The query is never sent to it.",
+      "We do not sell personal information. Regulatory records are answered by paid call or under a licence. This page loads no third party fonts, no advertising and no cross site trackers. The only third party request it makes is the analytics beacon described above. A paid call's payment authorization goes to Coinbase's x402 facilitator, which verifies it and settles the transfer on the Base network, where the transfer is public. The query is never sent to it. A regulator watch paid by card is charged by Stripe instead, as described above.",
     ],
     [
       'Retention',

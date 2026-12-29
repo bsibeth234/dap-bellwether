@@ -10,7 +10,8 @@
 import { CATEGORIES, JURISDICTION_CODES } from './tools.js';
 import { API_ENDPOINTS, PRICE, discoveryFor } from './pricing.js';
 import { describeApi } from './descriptions.js';
-import { JWKS_PATH, WATCH_DESCRIPTION, WATCH_PRICE, WATCH_STATUS_PATH, watchPath, watchableRegulators } from './watch-config.js';
+import { usdToAtomic } from './x402/price.ts';
+import { JWKS_PATH, WATCH_PRICE, WATCH_STATUS_PATH, watchDescription, watchPath, watchableRegulators } from './watch-config.js';
 
 const ORIGIN = 'https://bellwether.dap.solutions';
 
@@ -95,16 +96,26 @@ const paymentInfo = { protocols: ['x402'], price: { mode: 'fixed', currency: 'US
 
 /**
  * The regulator watch, once it is listed. The address is the catalogue's own, so a sale made from this file
- * shows it (watch-config.js).
+ * shows it (watch-config.js). Where a card is taken, the price is also stated as a Machine Payments Protocol
+ * offer, which is what its clients and Stripe's directory read.
  */
-function watchPaths() {
+function watchPaths(cards) {
+  const byCard = {
+    'x-payment-info': { protocols: ['x402', 'mpp'], offers: [{ method: 'stripe', intent: 'charge', amount: usdToAtomic(WATCH_PRICE, 2), currency: 'usd', description: 'By card, with a Stripe shared payment token.' }] },
+    '402': {
+      ...priced['402'],
+      description: `${priced['402'].description} The same price by card is in WWW-Authenticate: Payment, method stripe, paid with Authorization: Payment.`,
+      headers: { ...priced['402'].headers, 'WWW-Authenticate': { schema: { type: 'string' } } },
+    },
+    headers: { ...paidHeaders, 'Payment-Receipt': { description: 'The receipt of a card payment, base64url JSON. Present when a card paid.', schema: { type: 'string' } } },
+  };
   return {
     [watchPath('catalogue')]: {
       post: {
         operationId: 'buyRegulatorWatch',
-        'x-payment-info': { protocols: ['x402'], price: { mode: 'fixed', currency: 'USD', amount: WATCH_PRICE.replace('$', '') } },
+        'x-payment-info': { protocols: ['x402'], price: { mode: 'fixed', currency: 'USD', amount: WATCH_PRICE.replace('$', '') }, ...(cards ? byCard['x-payment-info'] : {}) },
         summary: 'Watch one regulator for 30 days, with alerts and signed receipts.',
-        description: `${WATCH_DESCRIPTION} The answer carries the watch id, which is the only way to pick up its alerts, and a signed receipt that verifies against ${ORIGIN}${JWKS_PATH}.`,
+        description: `${watchDescription(cards)} The answer carries the watch id, which is the only way to pick up its alerts, and a signed receipt that verifies against ${ORIGIN}${JWKS_PATH}.`,
         security: [{}],
         requestBody: {
           required: true,
@@ -128,9 +139,9 @@ function watchPaths() {
           },
         },
         responses: {
-          '200': { description: 'The watch, running, and its signed receipt.', headers: paidHeaders, content: { 'application/json': { schema: { type: 'object', required: ['watch', 'receipt'] } } } },
+          '200': { description: 'The watch, running, and its signed receipt.', headers: cards ? byCard.headers : paidHeaders, content: { 'application/json': { schema: { type: 'object', required: ['watch', 'receipt'] } } } },
           '400': priced['400'],
-          '402': priced['402'],
+          '402': cards ? byCard['402'] : priced['402'],
           '409': { description: 'This payment already opened a different watch. Nothing more was charged.' },
           '422': { description: 'The webhook did not return its challenge. Never charged.' },
           '503': { description: 'The regulator is not on sale because its last check was not complete, or payments are unavailable. Never charged.' },
@@ -155,7 +166,7 @@ function watchPaths() {
   };
 }
 
-/** @param {{ listed: boolean }} [watch]  watchState() of the live settings; not listed when absent */
+/** @param {{ listed: boolean, cards?: boolean }} [watch]  watchState() of the live settings; not listed when absent */
 export function openApiDocument(watch = { listed: false }) {
   return {
     openapi: '3.1.0',
@@ -262,7 +273,7 @@ export function openApiDocument(watch = { listed: false }) {
           responses: { '200': { description: 'Coverage.', content: { 'application/json': { schema: { type: 'object' } } } } },
         },
       },
-      ...(watch.listed ? watchPaths() : {}),
+      ...(watch.listed ? watchPaths(Boolean(watch.cards)) : {}),
     },
     components: {
       schemas: { Record: recordSchema, Error: errorSchema },

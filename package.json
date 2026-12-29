@@ -21,6 +21,7 @@
     "db:migrate:local": "wrangler d1 execute bellwether --file=./schema.sql --local",
     "db:migrate:licences": "wrangler d1 execute dap-licences --file=./licences.sql --remote",
     "db:migrate:licences:local": "wrangler d1 execute dap-licences --file=./licences.sql --local",
+    "cards:try": "bash scripts/cards-try.sh",
     "watch:sales": "wrangler d1 execute bellwether --remote --file=./scripts/watch-sales.sql",
     "deploy": "node scripts/check-bazaar-examples.mjs && wrangler deploy",
     "tail": "wrangler tail"

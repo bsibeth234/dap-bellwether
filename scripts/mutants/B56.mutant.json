@@ -1,0 +1,11 @@
+{
+  "id": "B56",
+  "description": "a charge with no clear answer is treated as no charge",
+  "edits": [
+    {
+      "file": "src/stripe.js",
+      "find": "if (status !== 429) mayHaveRun = true;",
+      "replace": "if (status === 409) mayHaveRun = true;"
+    }
+  ]
+}

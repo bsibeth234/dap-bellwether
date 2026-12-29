@@ -1,0 +1,11 @@
+{
+  "id": "B60",
+  "description": "a watch that may be paid for is removed on an unclear refusal",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "(charge.outcome === 'refused' && created)",
+      "replace": "charge.outcome === 'refused'"
+    }
+  ]
+}

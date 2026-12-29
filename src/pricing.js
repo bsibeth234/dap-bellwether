@@ -26,7 +26,7 @@ import { usdcFor } from './x402/networks.ts';
 import { DATE_INPUT, RECORD_ID, TOOLS } from './tools.js';
 import { d1ReplayGuard } from './claims.js';
 import { describeApi } from './descriptions.js';
-import { WATCH_DESCRIPTION, WATCH_PRICE, watchEndpoints, watchState, watchableRegulators } from './watch-config.js';
+import { WATCH_PRICE, watchDescription, watchEndpoints, watchState, watchableRegulators } from './watch-config.js';
 import EXAMPLES from './bazaar-examples.json' with { type: 'json' };
 
 /** The priced tools. Every other tool and message is not priced. */
@@ -194,7 +194,7 @@ function watchRoutes(env) {
     path,
     methods: ['GET', 'POST'],
     price: WATCH_PRICE,
-    description: WATCH_DESCRIPTION,
+    description: watchDescription(state.cards),
     mimeType: 'application/json',
     ...(state.listed && listing === 'bazaar' ? { discovery: watchDiscovery() } : {}),
   }));
@@ -235,6 +235,9 @@ const SETTINGS = [
   'ALLOWANCE_KEY',
   'WATCH_SIGNING_KEY',
   'WATCH_LISTED',
+  'STRIPE_SECRET_KEY',
+  'STRIPE_PROFILE_ID',
+  'STRIPE_TEST_MODE',
 ];
 
 /**

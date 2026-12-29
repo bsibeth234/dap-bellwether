@@ -1,0 +1,11 @@
+{
+  "id": "B63",
+  "description": "one card payment sent twice is counted as two sales",
+  "edits": [
+    {
+      "file": "src/watch.js",
+      "find": "if (row.settlement === 'settled') return { how: 'repeated'",
+      "replace": "if (row.settlement === 'never') return { how: 'repeated'"
+    }
+  ]
+}

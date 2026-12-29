@@ -12,7 +12,7 @@
  *   /mcp             one tools/call of search_regulatory_changes with no payment, the first this caller
  *                    makes: the answer is the same price, never records
  *   /api/watch       a bare GET: 404 while the regulator watch is switched off, or 402 asking exactly one
- *                    dollar, to the same wallet, once it is on
+ *                    dollar, to the same wallet, once it is on, and one dollar of a real card if it offers one
  *
  * The challenge expected is the one recorded when the paid tier was switched on (CLAUDE.md, "Paid tier switched
  * on", 1 November 2026): 10000 atomic USDC, on eip155:8453 (Base), to the DAP wallet. It is written here, not
@@ -34,6 +34,9 @@ export const EXPECTED = Object.freeze({
 
 /** What one regulator watch asks: one dollar, on the same network, to the same wallet (28 December 2026). */
 export const EXPECTED_WATCH = Object.freeze({ ...EXPECTED, amount: '1000000' });
+
+/** What the same watch asks of a card, in cents, for real money (29 December 2026). */
+export const EXPECTED_CARD = Object.freeze({ amount: '100', currency: 'usd', livemode: true });
 
 /** The priced route the challenge is read from: listed by the gate, and indexed by the Coinbase Bazaar. */
 export const PAID_ROUTE = '/api/search';
@@ -68,6 +71,20 @@ export function challengeMatches(challenge, expected = EXPECTED) {
   }
   const one = accepts[0];
   return { ok: true, detail: `${one.amount} on ${one.network} to ${String(one.payTo).toLowerCase()}` };
+}
+
+/** Whether a 402 that also offers to charge a card asks exactly what was expected. One that offers none passes. */
+export function cardMatches(response) {
+  const offer = response.headers.get('www-authenticate');
+  if (offer === null) return { ok: true, detail: 'no card' };
+  try {
+    const terms = JSON.parse(Buffer.from(/^Payment .*\brequest="([A-Za-z0-9_-]+)"/.exec(offer)[1], 'base64url').toString('utf8'));
+    const { amount, currency, livemode } = EXPECTED_CARD;
+    const ok = terms.amount === amount && terms.currency === currency && terms.methodDetails.livemode === livemode;
+    return { ok, detail: `${terms.amount} ${terms.currency} by card, ${terms.methodDetails.livemode ? 'live' : 'test'}` };
+  } catch {
+    return { ok: false, detail: 'the card offer cannot be read' };
+  }
 }
 
 /**
@@ -136,7 +153,9 @@ export async function checkOnce(origin, options = {}) {
     if (r.status !== 402) return { ok: false, detail: `${r.status}, expected 402 or 404` };
     const { challenge, error } = readChallenge(r);
     if (error) return { ok: false, detail: error };
-    return challengeMatches(challenge, { ...EXPECTED_WATCH, payTo: expected.payTo });
+    const wallet = challengeMatches(challenge, { ...EXPECTED_WATCH, payTo: expected.payTo });
+    const card = cardMatches(r);
+    return { ok: wallet.ok && card.ok, detail: `${wallet.detail}; ${card.detail}` };
   });
 
   return results;

@@ -102,18 +102,19 @@ CREATE TABLE IF NOT EXISTS payment_claims (
 -- The regulator watch (src/watch.js, src/watch-run.js). One row per watch
 -- sold, which is also the record of the sale. It holds the regulator, the
 -- address the buyer asked us to alert (removed once the watch is over), a one
--- way hash of the paying wallet and the payment's transaction, which is public
--- on Base. payment_ref is a keyed hash of the payment authorization: one
--- payment opens one watch, however many times it is sent.
+-- way hash of the paying wallet or card, and the payment's transaction: public
+-- on Base for x402, a Stripe payment id for a card. payment_ref is a keyed hash
+-- of the payment itself: one payment opens one watch, however many times it is
+-- sent.
 CREATE TABLE IF NOT EXISTS watches (
   id           TEXT PRIMARY KEY,         -- wch_ and 128 random bits: whoever holds it can read the watch
   payment_ref  TEXT NOT NULL UNIQUE,
   regulator    TEXT NOT NULL,
   feeds        TEXT NOT NULL,            -- JSON list of source ids, fixed at the sale
   listing      TEXT NOT NULL,            -- the address it was bought at
-  rail         TEXT NOT NULL,            -- x402
-  amount       TEXT NOT NULL,            -- atomic USDC, 6 decimals
-  network      TEXT NOT NULL,
+  rail         TEXT NOT NULL,            -- x402 | stripe
+  amount       TEXT NOT NULL,            -- atomic USDC, 6 decimals, or US cents by card
+  network      TEXT NOT NULL,            -- a CAIP-2 network | stripe | stripe:test
   settlement   TEXT NOT NULL,            -- unconfirmed | pending | settled
   tx_hash      TEXT,
   payer_hash   TEXT,

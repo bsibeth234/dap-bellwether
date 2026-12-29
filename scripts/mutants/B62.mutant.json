@@ -1,0 +1,11 @@
+{
+  "id": "B62",
+  "description": "a payment waiting on a person is left to go through later",
+  "edits": [
+    {
+      "file": "src/stripe.js",
+      "find": "if (/^pi_[A-Za-z0-9_]+$/.test(intent.id)) {",
+      "replace": "if (intent.id === '') {"
+    }
+  ]
+}

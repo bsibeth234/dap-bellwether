@@ -63,12 +63,16 @@ function operationPrice(operation) {
 
 /** The regulator watch, once it is listed, at this file's own address so a sale shows it came from here. */
 function watchLines(env, origin, on) {
-  if (!on || !watchState(env).listed) return [];
+  const { listed, cards } = watchState(env);
+  if (!on || !listed) return [];
   return [
     '## Regulator watch',
     '',
     `- What it is: ${WATCH_PRICE} once, for ${WATCH_DAYS} days of alerts on one regulator. Checked every hour. No refunds.`,
     `- Buy: POST ${origin}${watchPath('llms')} with {"regulator":"SEC"}, paid with x402 like the calls above. Regulators: ${watchableRegulators().join(', ')}.`,
+    ...(cards
+      ? [`- Or by card: the same 402 carries WWW-Authenticate: Payment (Machine Payments Protocol, method stripe). Get a Stripe shared payment token for it and call again with Authorization: Payment. ${WATCH_PRICE}, charged once.`]
+      : []),
     '- Alerts: add "webhook":"https://..." to have them pushed. It must return the challenge Bellwether posts to it, before anything is charged.',
     `- Pick up: GET ${origin}${WATCH_STATUS_PATH}?id=<watch id>. Not priced.`,
     `- When checks start being missed you are told, and told again when they are complete. A day with no complete check adds a day, up to ${MAX_ADDED_DAYS}.`,

@@ -1,0 +1,11 @@
+{
+  "id": "B65",
+  "description": "the live check passes any card price",
+  "edits": [
+    {
+      "file": "scripts/live-check.mjs",
+      "find": "const ok = terms.amount === amount && ",
+      "replace": "const ok = "
+    }
+  ]
+}

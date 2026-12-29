@@ -30,7 +30,7 @@ import {
   MAX_ADDED_DAYS,
   WATCH_CRON,
   WATCH_DAYS,
-  WATCH_DESCRIPTION,
+  watchDescription,
   watchEndpoints,
   watchPath,
   watchableRegulators,
@@ -262,7 +262,7 @@ test('on but unlisted, every address asks exactly one dollar and nothing names a
     assert.doesNotMatch(text, /api\/watch|\$1\.00/, path);
   }
   const health = await (await worker.fetch(new Request(`${ORIGIN}/health`), env, context())).json();
-  assert.deepEqual(health.watch, { status: 'on', listed: false });
+  assert.deepEqual(health.watch, { status: 'on', listed: false, cards: { status: 'off' } });
   assert.ok(!JSON.stringify(health).includes(KEY.d));
 });
 
@@ -289,8 +289,12 @@ test('once listed, each document names its own address, and only the Bazaar addr
     if (listing !== 'bazaar') assert.equal(extensions, undefined, path);
     else assert.deepEqual(parseOrder(JSON.stringify(extensions.bazaar.info.input.body)).error, undefined, 'the example order is one we accept');
   }
-  assert.ok(WATCH_DESCRIPTION.length < 300 && WATCH_DESCRIPTION.startsWith('Use when'));
-  assert.match(WATCH_DESCRIPTION, /no refunds/, 'said before the payment, not after');
+  for (const cards of [false, true]) {
+    const line = watchDescription(cards);
+    assert.ok(line.length < 300 && line.startsWith('Use when'), `${line.length} characters`);
+    assert.match(line, /no refunds/, 'said before the payment, not after');
+    assert.equal(/card/.test(line), cards);
+  }
   assert.equal(openApiDocument({ listed: true }).paths[watchPath('catalogue')].post['x-payment-info'].price.amount, '1.00');
 });
 
