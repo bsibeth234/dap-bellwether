@@ -41,7 +41,7 @@ echo "4. Waiting for the service to say it is on"
 for _ in $(seq 1 18); do
   STATUS="$(health watch || true)"
   if [ "$STATUS" = "on" ]; then
-    echo "The watch is on, and unlisted. The first regulators go on sale within ten minutes."
+    echo "The watch is on, and unlisted. A regulator checked in the last three hours is on sale within ten minutes, the rest after the next collection, on the hour."
     echo "Keep a copy of $KEY_FILE in the password manager: every receipt verifies only against it."
     exit 0
   fi

@@ -17,6 +17,7 @@
  */
 
 import { SOURCES, JURISDICTIONS, enabledSources } from './sources.js';
+import { MAX_ADDED_DAYS, WATCH_DAYS, WATCH_PRICE, watchPath, watchableRegulators } from './watch-config.js';
 
 /** What the service is, in one line, for the title and both card previews.
  *  Every data call is paid (Brendan Sibeth, 25 December 2026). Said only while
@@ -203,6 +204,17 @@ function priceMarkup(pricing) {
 ${licence}`;
 }
 
+/** The regulator watch, once it is listed, at the address that says the buyer came from a page. */
+function watchMarkup(watch, pricing) {
+  if (!watch.listed || !isPriced(pricing)) return '';
+  return `
+<h3 id="watch">Watch one regulator for ${WATCH_DAYS} days</h3>
+<p>${esc(WATCH_PRICE)}, paid once. Bellwether checks the regulator every hour and tells your agent when something is published or amended.</p>
+<p class="url">POST https://bellwether.dap.solutions${watchPath('search')}</p>
+<p>Send {"regulator":"SEC"} to that address to buy one, paid in USDC with x402${watch.cards ? ' or by card through Stripe' : ''}. Regulators: ${esc(watchableRegulators().join(', '))}.</p>
+<p>Every check and every alert has a signed receipt. If checks are missed, your agent is told. A day with no complete check adds a day, up to ${MAX_ADDED_DAYS}. No refunds. The <a href="https://dap.solutions/terms/api/">DAP API terms</a> apply.</p>`;
+}
+
 function privacyMarkup() {
   const rows = PRIVACY.rows
     .map(([term, text]) => {
@@ -322,8 +334,9 @@ ${SETUP_STEPS.map((step) => `  <li>${esc(step)}</li>`).join('\n')}
  * @param {string} origin the request origin, so the page advertises the host
  *   it was actually reached on rather than a hardcoded one
  * @param {object} [pricing] pricingSummary() of the live settings; off when absent
+ * @param {{ listed: boolean, cards?: boolean }} [watch] watchState() of the live settings; not listed when absent
  */
-export function renderLanding(origin, pricing = { status: 'off' }) {
+export function renderLanding(origin, pricing = { status: 'off' }, watch = { listed: false }) {
   const mcpUrl = `${origin}/mcp`;
   const feedCount = enabledSources().length;
   const jurisdictionCount = new Set(enabledSources().map((s) => s.jurisdiction)).size;
@@ -406,6 +419,8 @@ a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
 h2{margin:14px 0 0;font-family:var(--display);font-weight:300;font-size:clamp(30px,3.2vw,44px);line-height:1.15;letter-spacing:-.01em}
 .body p{margin:0 0 16px;max-width:38rem}
 .body p:last-child{margin-bottom:0}
+#watch{margin:40px 0 12px;font-family:var(--display);font-weight:300;font-size:26px;line-height:1.25}
+.body .url{margin-bottom:16px}
 .muted{color:var(--ink-muted)}
 
 /* The one active mark below the screen: the address a visitor came for. */
@@ -486,7 +501,7 @@ ${SETUP_STEPS.map((step) => `      <li>${esc(step)}</li>`).join('\n')}
   <div><p class="meta">02 / People and agents</p><h2 id="price-title">Price</h2></div>
   <div class="body">
 ${priceMarkup(pricing)}
-    <p class="muted">Agents connect to the same URL over streamable HTTP. It is listed in the official MCP Registry as solutions.dap/bellwether.</p>
+    <p class="muted">Agents connect to the same URL over streamable HTTP. It is listed in the official MCP Registry as solutions.dap/bellwether.</p>${watchMarkup(watch, pricing)}
   </div>
 </div></section>
 

@@ -2,14 +2,14 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "solutions.dap/bellwether",
   "title": "DAP Bellwether",
-  "description": "Regulatory change in Canada, the US, the UK and the EU, sourced. $0.01 a call, from the first call.",
+  "description": "Regulatory change in Canada, the US, the UK and the EU. $0.01 a call, or $1.00 to watch for 30 days.",
   "websiteUrl": "https://bellwether.dap.solutions",
   "repository": {
     "url": "https://github.com/bsibeth234/dap-bellwether",
     "source": "github",
     "id": "1311659432"
   },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "remotes": [
     {
       "type": "streamable-http",

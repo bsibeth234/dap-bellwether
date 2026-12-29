@@ -253,7 +253,7 @@ It is off until its signing key is set, and unlisted until a second setting says
 | --- | --- | --- |
 | Off | no `WATCH_SIGNING_KEY` | The addresses answer 404, the ten minute run does nothing and collection stays at every six hours |
 | On, unlisted | `bash scripts/watch-on.sh` | It sells at its addresses. No document or directory names it |
-| Listed | `WATCH_LISTED = "true"` in `wrangler.toml`, by pull request | llms.txt, OpenAPI, x402 discovery, the MCP instructions and the Bazaar name it |
+| Listed | `WATCH_LISTED = "true"` in `wrangler.toml`, by pull request | The front page, llms.txt, OpenAPI, x402 discovery, the MCP instructions and the Bazaar name it |
 
 The same watch is sold at one address per listing, so a sale shows where it came from: `/api/watch` itself, and `/api/watch/` followed by `bazaar`, `registry`, `stripe`, `llms`, `catalogue` or `search`. Only the Bazaar address carries a Bazaar listing, so the payment that gets it indexed must be made there. `npm run watch:sales` counts watches by listing and paying wallet.
 

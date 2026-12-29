@@ -33,7 +33,7 @@ Each mutant edits one payment or analytics branch of the change of 4 November 20
 | B27 | the coverage tool says it is free again | Deny | every tool description opens with Use when, then the job, then the price, under 300 characters, with no dash; no setting and no description names an allowance |
 | B28 | the scheduled run leaves a day of the old address counts behind | Deny | the scheduled run deletes every row the old daily allowance left, whatever its day; the scheduled run purges them alongside the ingest |
 | B29 | the watch cron falls through and collects every regulator every ten minutes | Deny | the two crons in wrangler.toml are the ones the Worker tells apart, and each does only its own job; a watch run that fails is logged and breaks nothing |
-| B30 | a watch is sold for ten cents | Deny | on but unlisted, every address asks exactly one dollar and nothing names any of them; once listed, each document names its own address, and only the Bazaar address carries a Bazaar listing |
+| B30 | a watch is sold for ten cents | Deny | on but unlisted, every address asks exactly one dollar and nothing names any of them; the watch is listed in production, and the registry entry says what it costs |
 | B31 | a watch is sold on a regulator whose last check failed | Deny | a regulator is sold only while its last check is complete and recent |
 | B32 | a webhook is taken without being proven | Deny | a webhook is proven before anything is charged |
 | B33 | a watch stays open after its payment is refused | Deny | a payment that is refused at settlement leaves no watch |
@@ -52,5 +52,7 @@ Each mutant edits one payment or analytics branch of the change of 4 November 20
 | B46 | an outage is reported again every hour | Deny | a failed feed is signed as a miss, the watch is warned once, and told when it is back |
 | B47 | every regulator is collected hourly although no watch can be sold | Deny | collection is hourly only while the watch is on, and every sixth hour while it is off |
 | B48 | a buyer with many checks is not told there are more | Deny | a buyer can read every check, a page at a time, and misses none |
+| B69 | the front page names the watch while it is not listed | Deny | on but unlisted, every address asks exactly one dollar and nothing names any of them; the front page names the watch only while it can be bought, and a card only while one is taken |
+| B70 | the front page says a card is taken while none is | Deny | the front page names the watch only while it can be bought, and a card only while one is taken |
 
-All 48 Deny.
+All 50 Deny.

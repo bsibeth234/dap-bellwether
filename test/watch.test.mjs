@@ -18,6 +18,7 @@ import { TestD1 } from './d1-shim.mjs';
 import { FEED } from './fixtures/test-regulator.mjs';
 import worker, { collectsNow } from '../src/index.js';
 import { recordIngestRun, recordSourceHealth, upsertChange } from '../src/db.js';
+import { renderLanding } from '../src/landing.js';
 import { runIngest } from '../src/ingest.js';
 import { openApiDocument } from '../src/openapi.js';
 import { enabledSources, sourceById } from '../src/sources.js';
@@ -31,6 +32,7 @@ import {
   WATCH_CRON,
   WATCH_DAYS,
   WATCH_DESCRIPTION,
+  WATCH_PRICE,
   watchEndpoints,
   watchPath,
   watchableRegulators,
@@ -257,13 +259,31 @@ test('on but unlisted, every address asks exactly one dollar and nothing names a
       assert.equal(challenge.extensions, undefined, 'no directory listing before the launch');
     }
   }
-  for (const path of ['/llms.txt', '/openapi.json', '/.well-known/x402']) {
+  for (const path of ['/', '/llms.txt', '/openapi.json', '/.well-known/x402']) {
     const text = await (await worker.fetch(new Request(`${ORIGIN}${path}`), env, context())).text();
     assert.doesNotMatch(text, /api\/watch|\$1\.00/, path);
   }
   const health = await (await worker.fetch(new Request(`${ORIGIN}/health`), env, context())).json();
   assert.deepEqual(health.watch, { status: 'on', listed: false });
   assert.ok(!JSON.stringify(health).includes(KEY.d));
+});
+
+test('the watch is listed in production, and the registry entry says what it costs', () => {
+  assert.match(read('wrangler.toml'), /^WATCH_LISTED = "true"$/m);
+  const server = JSON.parse(read('server.json'));
+  assert.ok(server.description.includes(`${WATCH_PRICE} to watch for ${WATCH_DAYS} days`), server.description);
+  assert.ok(server.description.length <= 100, 'the registry takes 100 characters');
+});
+
+test('the front page names the watch only while it can be bought, and a card only while one is taken', () => {
+  const price = { status: 'on', price: '$0.01', networkLabel: 'Base' };
+  for (const [pricing, watch] of [[price, undefined], [price, { listed: false }], [{ status: 'off' }, { listed: true }]]) {
+    assert.doesNotMatch(renderLanding(ORIGIN, pricing, watch), /id="watch"|api\/watch/);
+  }
+  const page = (cards) => renderLanding(ORIGIN, price, { listed: true, cards });
+  assert.match(page(false), /id="watch"[\s\S]*\$1\.00, paid once[\s\S]*\/api\/watch\/search[\s\S]*No refunds/);
+  assert.doesNotMatch(page(false), /by card through Stripe/);
+  assert.match(page(true), /in USDC with x402 or by card through Stripe/);
 });
 
 test('once listed, each document names its own address, and only the Bazaar address carries a Bazaar listing', async () => {
@@ -277,7 +297,7 @@ test('once listed, each document names its own address, and only the Bazaar addr
     );
     return (await response.json()).result.instructions;
   };
-  const named = { llms: await text('/llms.txt'), catalogue: (await text('/openapi.json')) + (await text('/.well-known/x402')), registry: await instructions() };
+  const named = { llms: await text('/llms.txt'), catalogue: (await text('/openapi.json')) + (await text('/.well-known/x402')), registry: await instructions(), search: await text('/') };
   for (const [listing, document] of Object.entries(named)) {
     const addresses = new Set([...document.matchAll(/\/api\/watch(?:\/[a-z]+)?/g)].map((m) => m[0]).filter((a) => a !== '/api/watch/status'));
     assert.deepEqual([...addresses], [watchPath(listing)], listing);
