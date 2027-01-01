@@ -25,7 +25,8 @@ import { runIngest } from './ingest.js';
 import { countChanges, lastIngestRun, getSourceHealth, publicationDays } from './db.js';
 import { renderPicture, since } from './picture.js';
 import { enabledSources } from './sources.js';
-import { renderLanding } from './landing.js';
+import { CANONICAL_URL, renderLanding } from './landing.js';
+import { sitemapXml } from './seo.js';
 import { serveAsset } from './assets.js';
 import { handleWatch, watchStoreReady } from './watch.js';
 import { runWatches } from './watch-run.js';
@@ -68,6 +69,7 @@ export function robotsTxt(hostname) {
     'User-agent: *',
     'Content-Signal: search=yes, ai-input=yes, ai-train=yes',
     'Allow: /',
+    `Sitemap: ${CANONICAL_URL}sitemap.xml`,
     '',
   ].join('\n');
 }
@@ -165,6 +167,13 @@ export default {
     if (url.pathname === '/robots.txt') {
       return new Response(robotsTxt(url.hostname), {
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+      });
+    }
+
+    // The sitemap names the one indexed copy of the page, so the fallback host has none (seo.js).
+    if (url.pathname === '/sitemap.xml' && !isFallbackHost(url.hostname)) {
+      return new Response(sitemapXml(CANONICAL_URL), {
+        headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
       });
     }
 
