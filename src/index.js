@@ -22,7 +22,8 @@ import { canonicalPath } from './x402/path.ts';
 import { purgePaymentClaims } from './claims.js';
 import { pricingFor, pricingSummary } from './pricing.js';
 import { runIngest } from './ingest.js';
-import { countChanges, lastIngestRun, getSourceHealth } from './db.js';
+import { countChanges, lastIngestRun, getSourceHealth, publicationDays } from './db.js';
+import { renderPicture, since } from './picture.js';
 import { enabledSources } from './sources.js';
 import { renderLanding } from './landing.js';
 import { serveAsset } from './assets.js';
@@ -224,14 +225,17 @@ export default {
 
       // The origin is taken from the request so the page advertises whichever
       // hostname the visitor arrived on, custom domain or workers.dev.
-      // The count comes from the record. A page with no database to read, or one that fails, says no number.
-      let held = 0;
+      // The picture is drawn from the record. A page with no database to read, or one that fails, stands without it.
+      let picture = null;
       try {
-        if (env.DB) held = await countChanges(env.DB);
+        if (env.DB) {
+          const now = Date.now();
+          picture = renderPicture(await publicationDays(env.DB, since(now)), now);
+        }
       } catch (err) {
-        console.error(`Bellwether count failed: ${err && err.message ? err.message : String(err)}`);
+        console.error(`Bellwether picture failed: ${err && err.message ? err.message : String(err)}`);
       }
-      return new Response(renderLanding(url.origin, pricingSummary(pricingFor(env)), held), { headers });
+      return new Response(renderLanding(url.origin, pricingSummary(pricingFor(env)), picture), { headers });
     }
 
     return new Response('Not found', { status: 404 });
