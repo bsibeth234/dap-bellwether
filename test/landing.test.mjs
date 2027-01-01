@@ -321,6 +321,9 @@ test('the film says its thoughts in order, in the HTML itself, and names a price
     assert.ok(next > at, `"${say}" stands in its turn`);
     at = next;
   }
+  // A reader that turns the page into text drops the space between two spans, so the headlines carry no tag but the break.
+  const html = renderLanding(ORIGIN, ON, 588);
+  for (const [, text] of html.matchAll(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/g)) assert.doesNotMatch(text.replace('<br>', ''), /</);
   const off = words(renderLanding(ORIGIN));
   assert.ok(!off.includes('$0.01'), 'no price while the paid tier is off');
   assert.equal((renderLanding(ORIGIN, ON, 588).match(/<h1/g) || []).length, 1, 'one h1 on the page');

@@ -8,7 +8,7 @@ p{margin:0}
 .wrap{width:100%;padding-left:var(--side);padding-right:var(--side)}
 :root{--side:clamp(24px,6vw,112px);--slow:cubic-bezier(.22,.7,.2,1)}
 h1,h2{margin:0;font-family:var(--display);font-weight:500;letter-spacing:-.045em;line-height:1}
-h1 span,h2 span{display:inline-block}
+h1 span,h2 span{display:inline-block;white-space:pre}
 h3{margin:0;font-size:17px;font-weight:500}
 .muted,.note{color:var(--muted)}
 

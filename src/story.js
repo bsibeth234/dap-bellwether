@@ -12,18 +12,24 @@
 
 const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Each word its own span, so each can arrive in its turn. The text itself is unchanged for a reader or a crawler. */
-export const words = (text, from = 0) => text.split(' ').map((w, i) => `<span style="--i:${i + from}">${esc(w)}</span>`).join(' ');
+/**
+ * Each word its own span, so each can arrive in its turn. Done in the browser: the HTML carries the plain sentence, because
+ * a reader that turns the page into text drops the space between two spans ("Itsenses.", read live on 1 January 2027). Each space stays inside its word's span,
+ * for a reader that runs the script first.
+ * It stands right after the title, so the title is split before it is first painted.
+ */
+export const SPLIT = `const split=h=>{let i=0;[...h.childNodes].forEach(n=>{if(n.nodeType!==3||!n.data.trim())return;const f=document.createDocumentFragment();n.data.trim().split(' ').forEach((w,k,all)=>{const s=document.createElement('span');s.textContent=k<all.length-1?w+' ':w;s.style.setProperty('--i',i++);f.append(s)});n.replaceWith(f)})};split(document.querySelector('h1'));`;
 
 /** A line that opens. No box: a rule above it, and the sign at its end. */
 export const row = (label, body, id) => `<details class="row" id="${id}"><summary>${esc(label)}<span class="sign" aria-hidden="true"></span></summary><div class="in">${body}</div></details>`;
 
 /** @param {[string, string][]} beats the thought, and the one fact under it */
 export const film = (beats) => `<section class="film" aria-label="What it does" style="--beats:${beats.length}"><div class="screen">
-${beats.map(([say, fact], i) => `<div class="beat${i ? '' : ' on'}"><h2>${words(say)}</h2><p>${esc(fact)}</p></div>`).join('\n')}
+${beats.map(([say, fact], i) => `<div class="beat${i ? '' : ' on'}"><h2>${esc(say)}</h2><p>${esc(fact)}</p></div>`).join('\n')}
 </div></section>`;
 
 export const SCRIPT = `{
+document.querySelectorAll('.beat h2').forEach(split);
 const copy=document.querySelector('.copy');
 if(copy&&navigator.clipboard){copy.hidden=false;copy.addEventListener('click',()=>navigator.clipboard.writeText(document.querySelector('.url').textContent).then(()=>{copy.textContent='Copied';setTimeout(()=>{copy.textContent='Copy'},1800)},()=>{}))}
 const open=()=>{const d=location.hash.length>1&&document.getElementById(location.hash.slice(1));if(d&&d.matches('details'))d.open=true};
@@ -35,7 +41,7 @@ document.documentElement.classList.add('moves');
 const beats=[...reel.querySelectorAll('.beat')],title=document.querySelector('h1'),more=document.querySelector('.more'),rows=[...document.querySelectorAll('.row')],mark=document.querySelector('.mark');
 let now=-2,near=null,goal=null,x=0,y=0,dx=0,dy=0,t0=0,span=2200,asked=false;
 const ease=k=>1-Math.pow(1-k,4);
-const under=h=>{const r=h.getBoundingClientRect(),w=h.lastElementChild,gap=parseFloat(getComputedStyle(h.nextElementSibling).marginTop);return[r.left+w.offsetLeft-h.offsetLeft+w.offsetWidth,r.bottom+gap*.42]};
+const under=h=>{const r=h.getBoundingClientRect(),w=h.lastElementChild,gap=parseFloat(getComputedStyle(h.parentElement.querySelector('p')).marginTop);return[r.left+w.offsetLeft-h.offsetLeft+w.offsetWidth,r.bottom+gap*.42]};
 const place=()=>{const H=innerHeight,r=reel.getBoundingClientRect(),run=r.height-H;
 const k=r.top>H*.45?-1:Math.max(0,Math.min(beats.length-1,Math.floor(-r.top/run*beats.length)));
 if(k!==now){now=k;beats.forEach((b,i)=>{b.classList.toggle('on',i===k);b.classList.toggle('past',i<k)})}
