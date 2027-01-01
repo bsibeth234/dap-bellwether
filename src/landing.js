@@ -14,6 +14,7 @@
  */
 
 import { STYLE } from './landing-style.js';
+import { dataBlock, pageData } from './seo.js';
 import { SCRIPT, film, row } from './story.js';
 import { SOURCES, JURISDICTIONS, enabledSources } from './sources.js';
 
@@ -373,6 +374,7 @@ export function renderLanding(origin, pricing = { status: 'off' }, picture = nul
 <meta name="twitter:description" content="${description}">
 <meta name="twitter:image" content="${esc(origin)}${CARD}">
 <meta name="twitter:image:alt" content="${esc(CARD_ALT)}">
+${dataBlock(pageData({ home: CANONICAL_URL, description: describe(pricing), price: on ? pricing.price : null }))}
 
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
