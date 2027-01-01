@@ -13,12 +13,15 @@
  * SSE path gets added, and nothing else moves.
  */
 
+import SERVER from '../server.json' with { type: 'json' };
 import { TOOLS, callTool } from './tools.js';
 import { renderConnectorNotice } from './landing.js';
 import { pricingFor, pricingInstructions } from './pricing.js';
 import { WATCH_DAYS, WATCH_PRICE, watchPath, watchState } from './watch-config.js';
 
-const SERVER_INFO = { name: 'DAP Bellwether', version: '1.0.0' };
+// The version is the registry entry's own (server.json), so the server and its listing cannot drift apart: the
+// registry said 1.1.0 while the server still answered 1.0.0 (found 31 December 2026).
+const SERVER_INFO = { name: SERVER.title, version: SERVER.version };
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];

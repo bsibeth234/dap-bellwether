@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -48,6 +49,10 @@ test('initialize returns capabilities and server info', async () => {
   assert.equal(json.result.protocolVersion, '2025-06-18');
   assert.deepEqual(json.result.capabilities.tools, { listChanged: false });
   assert.equal(json.result.serverInfo.name, 'DAP Bellwether');
+  // One version: what the server says is what the MCP Registry entry says (server.json).
+  const entry = JSON.parse(readFileSync(new URL('../server.json', import.meta.url), 'utf8'));
+  assert.equal(json.result.serverInfo.version, entry.version);
+  assert.doesNotMatch(JSON.stringify(entry), /\bfree\b/i);
   assert.match(json.result.instructions, /not legal or compliance advice/);
 });
 
