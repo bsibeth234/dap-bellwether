@@ -14,7 +14,7 @@
  */
 
 import { STYLE } from './landing-style.js';
-import { SCRIPT, film, row, words } from './story.js';
+import { SCRIPT, SPLIT, film, row } from './story.js';
 import { SOURCES, JURISDICTIONS, enabledSources } from './sources.js';
 
 /** What the service is, in one line, for the title and both card previews.
@@ -384,7 +384,7 @@ ${STYLE}</style>
 
 <main>
 <div class="wrap title">
-  <h1 id="page-title">${words(HEADLINE[0])} <br>${words(HEADLINE[1], 3)}</h1>
+  <h1 id="page-title">${esc(HEADLINE[0])} <br>${esc(HEADLINE[1])}</h1><script>${SPLIT}</script>
   <p>Regulatory intelligence, embedded in the tools you already use.</p>
 </div>
 
