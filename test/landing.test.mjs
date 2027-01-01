@@ -180,11 +180,11 @@ test('the head declares the social card metadata', async () => {
   const body = await (await get('/')).text();
 
   assert.ok(
-    body.includes(`<meta property="og:image" content="${ORIGIN}/og.jpg?v=2027">`),
+    body.includes(`<meta property="og:image" content="${ORIGIN}/og.jpg?v=2027b">`),
     'og:image must be an absolute URL on the origin the page was served from'
   );
   assert.match(body, /<meta name="twitter:card" content="summary_large_image">/);
-  assert.ok(body.includes(`<meta name="twitter:image" content="${ORIGIN}/og.jpg?v=2027">`));
+  assert.ok(body.includes(`<meta name="twitter:image" content="${ORIGIN}/og.jpg?v=2027b">`));
 
   // og:url names the address the card should point at, which is a claim about
   // the service rather than about the host that answered. It follows the
@@ -197,7 +197,7 @@ test('the head declares the social card metadata', async () => {
   const onFallback = await (await get('/', 'https://dap-bellwether.dap-solutions.workers.dev')).text();
   assert.ok(onFallback.includes(canonical), 'og:url must not follow the fallback host');
   assert.ok(
-    onFallback.includes('<meta property="og:image" content="https://dap-bellwether.dap-solutions.workers.dev/og.jpg?v=2027">'),
+    onFallback.includes('<meta property="og:image" content="https://dap-bellwether.dap-solutions.workers.dev/og.jpg?v=2027b">'),
     'the card image is still served by whichever host answered'
   );
 
@@ -246,7 +246,12 @@ test('icons, manifest and fonts are served with types and long cache headers', a
     ['/media/bellwether-1920.webp', 'image/webp'],
     ['/brand/dap-logo-horizontal-carbon.svg', 'image/svg+xml'],
     ['/brand/2027/dap-logo-horizontal-carbon.svg', 'image/svg+xml'],
-    ['/og.jpg?v=2027', 'image/jpeg'],
+    ['/og.jpg?v=2027b', 'image/jpeg'],
+    ['/brand/2027/dap-mark-light.svg', 'image/svg+xml'],
+    ['/brand/2027/dap-logo-horizontal-light.svg', 'image/svg+xml'],
+    ['/fonts/2027/Inter-Regular.woff2', 'font/woff2'],
+    ['/fonts/2027/Inter-Medium.woff2', 'font/woff2'],
+    ['/fonts/2027/InterDisplay-Medium.woff2', 'font/woff2'],
   ];
 
   for (const [path, type] of expected) {
@@ -304,28 +309,57 @@ test('renderLanding escapes rather than trusting registry text', () => {
   assert.equal(body.match(/<\/html>/g).length, 1);
 });
 
-test('the first screen says four things: name, headline, line and one action', async () => {
-  // DAP's one-screen language: the name small, one headline, one line on what
-  // the visitor gets, one button, over one photograph. Nothing else up there.
-  const body = await (await get('/')).text();
-  const first = body.slice(body.indexOf('<section class="one"'), body.indexOf('</section>') + 10);
+const ON = { status: 'on', price: '$0.01', networkLabel: 'Base' };
+/** What a reader without styles or a script is left with. */
+const words = (html) => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, '').replace(/[\s\u00A0]+/g, ' ');
 
-  assert.match(first, /<p class="meta one-name">DAP Bellwether<\/p>/);
-  assert.match(first, /<h1 id="page-title" class="disp one-title">Regulator updates from four jurisdictions, in one feed\.<\/h1>/);
-  assert.match(first, /<p class="one-line">No account, no key\.<\/p>/, 'no price while the paid tier is off');
-  assert.equal((first.match(/class="btn/g) || []).length, 1, 'one action');
-  assert.match(first, /<a class="btn one-cta" href="#add">Add it to Claude/);
-  assert.match(first, /srcset="\/media\/bellwether-960\.webp 960w, \/media\/bellwether-1440\.webp 1440w, \/media\/bellwether-1920\.webp 1920w"/);
-  assert.match(first, /alt="Four slender concrete towers/);
-  assert.equal((body.match(/<h1/g) || []).length, 1, 'one h1 on the page');
-  assert.ok(body.includes('<section class="section" id="add"'), 'the button lands on the setup steps');
+test('the film says its thoughts in order, in the HTML itself, and names a price only when one is charged', () => {
+  const on = words(renderLanding(ORIGIN, ON, 588));
+  let at = -1;
+  for (const say of ['Regulators move. Your software knows.', 'It senses.', 'It reads.', 'It answers.', 'For $0.01 a call.']) {
+    const next = on.indexOf(say, at + 1);
+    assert.ok(next > at, `"${say}" stands in its turn`);
+    at = next;
+  }
+  const off = words(renderLanding(ORIGIN));
+  assert.ok(!off.includes('$0.01'), 'no price while the paid tier is off');
+  assert.equal((renderLanding(ORIGIN, ON, 588).match(/<h1/g) || []).length, 1, 'one h1 on the page');
 });
 
-test('the headline counts jurisdictions from the registry', async () => {
-  const body = await (await get('/')).text();
-  const count = new Set(enabledSources().map((s) => s.jurisdiction)).size;
-  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-  assert.ok(body.includes(`Regulator updates from ${words[count]} jurisdictions, in one feed.`));
+test('the film counts regulators from the registry and publications from the record', () => {
+  const many = new Set(enabledSources().map((s) => s.regulator)).size;
+  const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][many];
+  assert.ok(words(renderLanding(ORIGIN, ON, 1588)).includes(`${count} regulators in Canada, the US, the UK and the EU`));
+  assert.ok(words(renderLanding(ORIGIN, ON, 1588)).includes('1,588 publications so far'));
+  const unread = words(renderLanding(ORIGIN, ON));
+  assert.ok(!/\d publications/.test(unread), 'no number when the record cannot be read');
+  assert.ok(unread.includes('Every publication is linked to its source'));
+});
+
+test('the page asks the record for its count, and stands when the record fails', async () => {
+  const db = { prepare: () => ({ first: async () => ({ n: 612 }) }) };
+  const read = await worker.fetch(new Request(`${ORIGIN}/`), { DB: db }, {});
+  assert.ok(words(await read.text()).includes('612 publications so far'));
+
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const broken = { prepare: () => { throw new Error('down'); } };
+    const stands = await worker.fetch(new Request(`${ORIGIN}/`), { DB: broken }, {});
+    assert.equal(stands.status, 200);
+    assert.ok(words(await stands.text()).includes('It reads.'));
+  } finally {
+    console.error = error;
+  }
+});
+
+test('every link to a line that opens leads to one, and one red line travels', () => {
+  const body = renderLanding(ORIGIN, ON, 588);
+  for (const [, id] of body.matchAll(/href="#([^"]+)"/g)) assert.ok(body.includes(`<details class="row" id="${id}">`), `#${id}`);
+  assert.equal((body.match(/class="line"/g) || []).length, 1, 'one line, never a second');
+  assert.ok(body.includes('.moves .tail{display:none}'), 'the still line steps aside when the line moves');
+  assert.match(body, /prefers-reduced-motion:reduce/);
+  assert.doesNotMatch(body, /\bfree\b/i);
 });
 
 test('the page wears the 2027 logo, and nothing of the superseded Section brand', async () => {
@@ -333,9 +367,10 @@ test('the page wears the 2027 logo, and nothing of the superseded Section brand'
     assert.ok(!/Hanken/i.test(html), 'no Hanken Grotesk');
     assert.ok(!/#F1F1ED/i.test(html), 'no Section paper');
     assert.ok(!/repeating-linear-gradient/.test(html), 'no blueprint grid');
-    assert.ok(html.includes('<img src="/brand/2027/dap-logo-horizontal-carbon.svg" width="200" height="35"'), 'the supplied DAP lockup, in its own shape');
+    assert.match(html, /<img src="\/brand\/2027\/(dap-mark-light\.svg" width="186" height="72"|dap-logo-horizontal-light\.svg" width="200" height="35")/, 'a supplied DAP logo for a white ground, in its own shape');
     assert.ok(!html.includes('"/brand/dap-logo-horizontal-carbon.svg'), 'the 2026 logo is on no page');
-    assert.ok(/fonts\/Raleway-300\.woff2/.test(html) && /fonts\/Archivo-400\.woff2/.test(html));
+    assert.ok(/fonts\/2027\/InterDisplay-Medium\.woff2/.test(html) && /fonts\/2027\/Inter-Regular\.woff2/.test(html));
+    assert.ok(!/Raleway|Archivo|JetBrains/.test(html), 'one typeface');
     assert.ok(!/fonts\.googleapis|fonts\.gstatic/.test(html), 'fonts are self hosted');
     assert.doesNotMatch(html, /[\u2013\u2014]/);
   }
@@ -343,8 +378,14 @@ test('the page wears the 2027 logo, and nothing of the superseded Section brand'
 
 test('the served logo is the 2027 kit file, byte for byte', async () => {
   // brand/kit-2027 in dap-solutions-site, 01-Logos/SVG. Never edited here: a new logo is a new file and a new hash.
-  const bytes = new Uint8Array(await (await get('/brand/2027/dap-logo-horizontal-carbon.svg')).arrayBuffer());
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), '790312cb92656172232e787958daba4ca7b99ec1b9380ecba20773ca0d4560a4');
+  for (const [file, hash] of [
+    ['dap-logo-horizontal-carbon.svg', '790312cb92656172232e787958daba4ca7b99ec1b9380ecba20773ca0d4560a4'],
+    ['dap-logo-horizontal-light.svg', '93d28b4f556eb80c774edba6364be0d00c2d3a69e9b0511969a25afa8ac22c45'],
+    ['dap-mark-light.svg', '3886fe58a05fe4b0e79cec5591d70a9a1862bd321222fc148e2034919570fd3b'],
+  ]) {
+    const bytes = new Uint8Array(await (await get(`/brand/2027/${file}`)).arrayBuffer());
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), hash, file);
+  }
 });
 
 test('robots.txt is open on the custom domain and closed on the workers.dev fallback', async () => {

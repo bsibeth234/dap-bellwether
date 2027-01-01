@@ -10,10 +10,9 @@
  * Needs Playwright with Chromium (npx playwright install chromium). The output
  * is committed, so nobody needs this to deploy.
  *
- * The 2027 DAP logo over the one-screen language: the Bellwether photograph under a flat
- * carbon scrim, the name in JetBrains Mono, the product line in Raleway Light,
- * the positioning in Archivo. The photograph's own vermilion line is the card's
- * one red line, so nothing else on it is vermilion.
+ * The page's own first screen (Brendan Sibeth, 1 January 2027): white, the headline in Inter Display, and the one red
+ * line in from the left edge and home into the D of DAP. The mark is the 2027 kit's file, never redrawn: its own line is
+ * a twelfth of its height, and the line drawn here is the same thickness on the same centre.
  */
 
 import { readFileSync } from 'node:fs';
@@ -37,41 +36,29 @@ try {
 
 const b64 = (file) => readFileSync(join(pub, file)).toString('base64');
 
+const MARK = 120;
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-@font-face{font-family:"Raleway";src:url(data:font/woff2;base64,${b64('fonts/Raleway-300.woff2')}) format("woff2");font-weight:300}
-@font-face{font-family:"Archivo";src:url(data:font/woff2;base64,${b64('fonts/Archivo-400.woff2')}) format("woff2");font-weight:400}
-@font-face{font-family:"JetBrains Mono";src:url(data:font/woff2;base64,${b64('fonts/JBMono-400.woff2')}) format("woff2");font-weight:400}
+@font-face{font-family:"Inter Display";src:url(data:font/woff2;base64,${b64('fonts/2027/InterDisplay-Medium.woff2')}) format("woff2");font-weight:500}
+@font-face{font-family:"Inter";src:url(data:font/woff2;base64,${b64('fonts/2027/Inter-Regular.woff2')}) format("woff2");font-weight:400}
 *{margin:0;box-sizing:border-box}
-body{width:1200px;height:630px;overflow:hidden;background:#111517}
-.card{position:relative;width:1200px;height:630px;color:#F8F9FA}
-.card img.photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:62% 50%}
-.scrim{position:absolute;inset:0;background:rgba(17,21,23,.40)}
-.inner{position:absolute;inset:0;padding:56px 64px;display:flex;flex-direction:column}
-.logo{width:220px;height:auto}
-.copy{margin-top:auto;max-width:640px}
-.name{font-family:"JetBrains Mono";font-size:16px;letter-spacing:.12em;text-transform:uppercase;color:rgba(248,249,250,.80)}
-h1{margin-top:18px;font-family:"Raleway";font-weight:300;font-size:58px;line-height:1.06;letter-spacing:-.01em}
-.line{margin-top:20px;font-family:"Archivo";font-size:26px;line-height:1.35;color:rgba(248,249,250,.88)}
-.url{margin-top:28px;font-family:"JetBrains Mono";font-size:16px;letter-spacing:.06em;color:rgba(248,249,250,.72)}
-</style></head><body><div class="card">
-<img class="photo" src="data:image/webp;base64,${b64('media/bellwether-1440.webp')}" alt="">
-<div class="scrim"></div>
-<div class="inner">
-<img class="logo" src="data:image/svg+xml;base64,${b64('brand/2027/dap-logo-horizontal-carbon.svg')}" alt="">
-<div class="copy">
-<p class="name">DAP Bellwether</p>
-<h1>Regulator updates from four jurisdictions, in one feed.</h1>
-<p class="line">Agents pay per call. Institutions take a licence.</p>
-<p class="url">bellwether.dap.solutions</p>
-</div></div></div></body></html>`;
+body{position:relative;width:1200px;height:630px;overflow:hidden;background:#FFFFFF;color:#181819}
+.copy{position:absolute;left:72px;top:72px}
+h1{font-family:"Inter Display";font-weight:500;font-size:106px;line-height:1;letter-spacing:-.045em}
+p{margin-top:30px;font-family:"Inter";font-size:30px;letter-spacing:-.02em;color:#626165}
+.mark{position:absolute;right:72px;bottom:64px;height:${MARK}px;width:${(MARK * 310) / 120}px}
+.line{position:absolute;left:0;right:${72 + (MARK * 310) / 120 - 2}px;bottom:${64 + MARK / 2 - MARK / 24}px;height:${MARK / 12}px;background:#D8412F}
+</style></head><body>
+<div class="copy"><h1>Regulators move.<br>Your software knows.</h1><p>DAP Bellwether. Regulatory intelligence for $0.01 a call.</p></div>
+<span class="line"></span>
+<img class="mark" src="data:image/svg+xml;base64,${b64('brand/2027/dap-mark-light.svg')}" alt="">
+</body></html>`;
 
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await page.setContent(html, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
-  // JPEG: the card is a photograph, and a PNG of it is six times the size.
-  await page.screenshot({ path: outFile, type: 'jpeg', quality: 86, clip: { x: 0, y: 0, width: 1200, height: 630 } });
+  await page.screenshot({ path: outFile, type: 'jpeg', quality: 92, clip: { x: 0, y: 0, width: 1200, height: 630 } });
 } finally {
   await browser.close();
 }
