@@ -18,7 +18,7 @@ const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * for a reader that runs the script first.
  * It stands right after the title, so the title is split before it is first painted.
  */
-export const SPLIT = `const split=h=>{let i=0;[...h.childNodes].forEach(n=>{if(n.nodeType!==3||!n.data.trim())return;const f=document.createDocumentFragment();n.data.trim().split(' ').forEach((w,k,all)=>{const s=document.createElement('span');s.textContent=k<all.length-1?w+' ':w;s.style.setProperty('--i',i++);f.append(s)});n.replaceWith(f)})};split(document.querySelector('h1'));`;
+export const SPLIT = `const split=h=>{let i=0;[...h.childNodes].forEach(n=>{if(n.nodeType!==3||!n.data.trim())return;const f=document.createDocumentFragment();n.data.trim().split(' ').forEach((w,k,all)=>{const s=document.createElement('span');s.textContent=k<all.length-1||/\\s$/.test(n.data)?w+' ':w;s.style.setProperty('--i',i++);f.append(s)});n.replaceWith(f)})};split(document.querySelector('h1'));`;
 
 /** A line that opens. No box: a rule above it, and the sign at its end. */
 export const row = (label, body, id) => `<details class="row" id="${id}"><summary>${esc(label)}<span class="sign" aria-hidden="true"></span></summary><div class="in">${body}</div></details>`;
