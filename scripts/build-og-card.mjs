@@ -10,7 +10,7 @@
  * Needs Playwright with Chromium (npx playwright install chromium). The output
  * is committed, so nobody needs this to deploy.
  *
- * The page's own first screen (Brendan Sibeth, 1 January 2027): white, the headline in Inter Display, and the one red
+ * The page's opening line (Brendan Sibeth, 1 January 2027): white, the headline in Inter Display, and the one red
  * line in from the left edge and home into the D of DAP. The mark is the 2027 kit's file, never redrawn: its own line is
  * a twelfth of its height, and the line drawn here is the same thickness on the same centre.
  */
@@ -43,12 +43,12 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 *{margin:0;box-sizing:border-box}
 body{position:relative;width:1200px;height:630px;overflow:hidden;background:#FFFFFF;color:#181819}
 .copy{position:absolute;left:72px;top:72px}
-h1{font-family:"Inter Display";font-weight:500;font-size:106px;line-height:1;letter-spacing:-.045em}
+h1{font-family:"Inter Display";font-weight:500;font-size:88px;line-height:1;letter-spacing:-.045em}
 p{margin-top:30px;font-family:"Inter";font-size:30px;letter-spacing:-.02em;color:#626165}
 .mark{position:absolute;right:72px;bottom:64px;height:${MARK}px;width:${(MARK * 310) / 120}px}
 .line{position:absolute;left:0;right:${72 + (MARK * 310) / 120 - 2}px;bottom:${64 + MARK / 2 - MARK / 24}px;height:${MARK / 12}px;background:#D8412F}
 </style></head><body>
-<div class="copy"><h1>Regulators move.<br>Your software knows.</h1><p>DAP Bellwether. Regulatory intelligence for $0.01 a call.</p></div>
+<div class="copy"><h1>Regulators move.<br>Your software should adapt.</h1><p>DAP Bellwether. Regulatory intelligence for $0.01 a call.</p></div>
 <span class="line"></span>
 <img class="mark" src="data:image/svg+xml;base64,${b64('brand/2027/dap-mark-light.svg')}" alt="">
 </body></html>`;

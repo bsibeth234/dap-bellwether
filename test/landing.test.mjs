@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 
 import worker, { isFallbackHost } from '../src/index.js';
 import { renderLanding, renderConnectorNotice } from '../src/landing.js';
+import { FIRST_DAY, MOST_DAYS, renderPicture, since } from '../src/picture.js';
 import { enabledSources, SOURCES } from '../src/sources.js';
+import { TestD1 } from './d1-shim.mjs';
 
 const ORIGIN = 'https://bellwether.dap.solutions';
 
@@ -180,11 +182,11 @@ test('the head declares the social card metadata', async () => {
   const body = await (await get('/')).text();
 
   assert.ok(
-    body.includes(`<meta property="og:image" content="${ORIGIN}/og.jpg?v=2027b">`),
+    body.includes(`<meta property="og:image" content="${ORIGIN}/og.jpg?v=2027c">`),
     'og:image must be an absolute URL on the origin the page was served from'
   );
   assert.match(body, /<meta name="twitter:card" content="summary_large_image">/);
-  assert.ok(body.includes(`<meta name="twitter:image" content="${ORIGIN}/og.jpg?v=2027b">`));
+  assert.ok(body.includes(`<meta name="twitter:image" content="${ORIGIN}/og.jpg?v=2027c">`));
 
   // og:url names the address the card should point at, which is a claim about
   // the service rather than about the host that answered. It follows the
@@ -197,7 +199,7 @@ test('the head declares the social card metadata', async () => {
   const onFallback = await (await get('/', 'https://dap-bellwether.dap-solutions.workers.dev')).text();
   assert.ok(onFallback.includes(canonical), 'og:url must not follow the fallback host');
   assert.ok(
-    onFallback.includes('<meta property="og:image" content="https://dap-bellwether.dap-solutions.workers.dev/og.jpg?v=2027b">'),
+    onFallback.includes('<meta property="og:image" content="https://dap-bellwether.dap-solutions.workers.dev/og.jpg?v=2027c">'),
     'the card image is still served by whichever host answered'
   );
 
@@ -246,7 +248,7 @@ test('icons, manifest and fonts are served with types and long cache headers', a
     ['/media/bellwether-1920.webp', 'image/webp'],
     ['/brand/dap-logo-horizontal-carbon.svg', 'image/svg+xml'],
     ['/brand/2027/dap-logo-horizontal-carbon.svg', 'image/svg+xml'],
-    ['/og.jpg?v=2027b', 'image/jpeg'],
+    ['/og.jpg?v=2027c', 'image/jpeg'],
     ['/brand/2027/dap-mark-light.svg', 'image/svg+xml'],
     ['/brand/2027/dap-logo-horizontal-light.svg', 'image/svg+xml'],
     ['/fonts/2027/Inter-Regular.woff2', 'font/woff2'],
@@ -310,39 +312,81 @@ test('renderLanding escapes rather than trusting registry text', () => {
 });
 
 const ON = { status: 'on', price: '$0.01', networkLabel: 'Base' };
+const NOW = Date.parse('2026-08-10T12:00:00Z');
+const RECORD = {
+  total: 588,
+  rows: [
+    { day: '2026-07-20', jurisdiction: 'CA', later: 0, n: 40 },
+    { day: '2026-07-28', jurisdiction: 'CA', later: 0, n: 2 },
+    { day: '2026-08-03', jurisdiction: 'US', later: 1, n: 1 },
+    { day: '2026-08-04', jurisdiction: 'UK', later: 0, n: 3 },
+    { day: '2026-08-04', jurisdiction: 'XX', later: 0, n: 5 },
+  ],
+};
+const PICTURE = renderPicture(RECORD, NOW);
 /** What a reader without styles or a script is left with. */
 const words = (html) => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, '').replace(/[\s\u00A0]+/g, ' ');
 
 test('the film says its thoughts in order, in the HTML itself, and names a price only when one is charged', () => {
-  const on = words(renderLanding(ORIGIN, ON, 588));
+  const on = words(renderLanding(ORIGIN, ON, PICTURE));
   let at = -1;
-  for (const say of ['Regulators move. Your software knows.', 'It senses.', 'It reads.', 'It answers.', 'For $0.01 a call.']) {
+  for (const say of ['See what regulators publish, and what they change.', 'Regulators move. Your software should adapt.', '588 publications held.', 'It senses.', 'It reads.', 'It answers.', 'For $0.01 a call.']) {
     const next = on.indexOf(say, at + 1);
     assert.ok(next > at, `"${say}" stands in its turn`);
     at = next;
   }
   // A reader that turns the page into text drops the space between two spans, so the headlines carry no tag but the break.
-  const html = renderLanding(ORIGIN, ON, 588);
+  const html = renderLanding(ORIGIN, ON, PICTURE);
   for (const [, text] of html.matchAll(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/g)) assert.doesNotMatch(text.replace('<br>', ''), /</);
   const off = words(renderLanding(ORIGIN));
   assert.ok(!off.includes('$0.01'), 'no price while the paid tier is off');
-  assert.equal((renderLanding(ORIGIN, ON, 588).match(/<h1/g) || []).length, 1, 'one h1 on the page');
+  assert.equal((html.match(/<h1/g) || []).length, 1, 'one h1 on the page');
+  // The opening plays the line large, then it stays under the headline. A screen reader meets it once.
+  assert.match(html, /<div class="beat intro on" aria-hidden="true">/);
+  assert.match(html, /<p class="motto">Regulators move\. Your software should adapt\.<\/p>/);
+});
+
+test('the picture draws one mark a publication, from the record alone', () => {
+  const marks = (html) => (html.match(/<i class="/g) || []).length;
+  assert.equal(marks(PICTURE.scene), 6, 'a day before the first drawn, and a jurisdiction not covered, are left out');
+  assert.equal((PICTURE.scene.match(/<i class="US later"/g) || []).length, 1, 'a changed publication is an open mark');
+  for (const say of ['All 6', 'Canada 2', 'US 1', 'UK 3', 'EU 0', 'later version on record: 1 so far']) assert.ok(words(PICTURE.scene).includes(say), say);
+  assert.ok(words(PICTURE.detail).includes('August 2026'));
+  assert.equal(renderPicture(null, NOW), null);
+  assert.equal(renderPicture({ total: 9, rows: [] }, NOW), null, 'no days, no picture');
+  const year = Date.parse('2027-12-31T12:00:00Z');
+  assert.equal((renderPicture({ total: 1, rows: [{ day: '2027-12-30', jurisdiction: 'UK', later: 0, n: 1 }] }, year).scene.match(/<b/g) || []).length, MOST_DAYS);
+  assert.equal(since(NOW), FIRST_DAY);
+  assert.ok(since(year) > FIRST_DAY);
 });
 
 test('the film counts regulators from the registry and publications from the record', () => {
   const many = new Set(enabledSources().map((s) => s.regulator)).size;
   const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][many];
-  assert.ok(words(renderLanding(ORIGIN, ON, 1588)).includes(`${count} regulators in Canada, the US, the UK and the EU`));
-  assert.ok(words(renderLanding(ORIGIN, ON, 1588)).includes('1,588 publications so far'));
+  const read = words(renderLanding(ORIGIN, ON, renderPicture({ ...RECORD, total: 1588 }, NOW)));
+  assert.ok(read.includes(`${count} regulators in Canada, the US, the UK and the EU`));
+  assert.ok(read.includes(`Bellwether reads ${count.toLowerCase()} financial regulators in Canada, the US, the UK and the EU.`));
+  assert.ok(read.includes('1,588 publications held.'));
   const unread = words(renderLanding(ORIGIN, ON));
   assert.ok(!/\d publications/.test(unread), 'no number when the record cannot be read');
   assert.ok(unread.includes('Every publication is linked to its source'));
 });
 
 test('the page asks the record for its count, and stands when the record fails', async () => {
-  const db = { prepare: () => ({ first: async () => ({ n: 612 }) }) };
+  const db = new TestD1();
+  const add = (id, day, revision) =>
+    db.prepare(
+      `INSERT INTO changes (id, source_id, jurisdiction, regulator, category, guid, title, published_at, first_seen_at, last_seen_at, revision, content_hash)
+       VALUES (?, 'uk-fca-news', 'UK', 'FCA', 'news', ?, 'A title', ?, ?, ?, ?, 'h')`
+    ).bind(id, id, day, day, day, revision).run();
+  const today = new Date().toISOString();
+  await add('a', today, 1);
+  await add('b', today, 2);
   const read = await worker.fetch(new Request(`${ORIGIN}/`), { DB: db }, {});
-  assert.ok(words(await read.text()).includes('612 publications so far'));
+  const html = await read.text();
+  assert.ok(words(html).includes('2 publications held.'));
+  assert.equal((html.match(/<i class="UK"/g) || []).length, 1);
+  assert.equal((html.match(/<i class="UK later"/g) || []).length, 1);
 
   const error = console.error;
   console.error = () => {};
@@ -357,7 +401,7 @@ test('the page asks the record for its count, and stands when the record fails',
 });
 
 test('every link to a line that opens leads to one, and one red line travels', () => {
-  const body = renderLanding(ORIGIN, ON, 588);
+  const body = renderLanding(ORIGIN, ON, PICTURE);
   for (const [, id] of body.matchAll(/href="#([^"]+)"/g)) assert.ok(body.includes(`<details class="row" id="${id}">`), `#${id}`);
   assert.equal((body.match(/class="line"/g) || []).length, 1, 'one line, never a second');
   assert.ok(body.includes('.moves .tail{display:none}'), 'the still line steps aside when the line moves');

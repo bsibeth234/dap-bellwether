@@ -14,7 +14,7 @@
  */
 
 import { STYLE } from './landing-style.js';
-import { SCRIPT, SPLIT, film, row } from './story.js';
+import { SCRIPT, film, row } from './story.js';
 import { SOURCES, JURISDICTIONS, enabledSources } from './sources.js';
 
 /** What the service is, in one line, for the title and both card previews.
@@ -36,22 +36,32 @@ function describe(pricing) {
 const TITLE = 'DAP Bellwether, a regulatory change feed';
 
 const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-const HEADLINE = ['Regulators move.', 'Your software knows.'];
+const OPENING = ['Regulators move.', 'Your software should adapt.'];
+const HEADLINE = ['See what regulators publish,', 'and what they change.'];
+const LINKS = [['#add', 'Connect it'], ['#change', 'See a change it caught']];
 const SHORT = { CA: 'Canada', US: 'the US', UK: 'the UK', EU: 'the EU' };
 
 /**
  * The film's thoughts, one fact each. The regulators come from the registry, so the page cannot claim one that is not
- * watched, and the count from the record: with none to read, no number is said.
+ * watched. The count of publications is the picture's to say (picture.js).
  */
-function beats(pricing, held) {
+function watched() {
   const active = enabledSources();
   const many = new Set(active.map((s) => s.regulator)).size;
-  const count = COUNT_WORDS[many] || String(many);
   const places = Object.keys(SHORT).filter((j) => active.some((s) => s.jurisdiction === j)).map((j) => SHORT[j]);
-  const where = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places.at(-1)}` : places.join('');
+  return { count: COUNT_WORDS[many] || String(many), where: places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places.at(-1)}` : places.join('') };
+}
+
+function lede() {
+  const { count, where } = watched();
+  return [`Bellwether reads ${count} financial regulators in ${where}.`, 'It records each publication, links it to its source, and keeps the earlier version when one changes.'];
+}
+
+function beats(pricing) {
+  const { count, where } = watched();
   return [
     ['It senses.', `${count[0].toUpperCase()}${count.slice(1)} regulators in ${where}, checked several times a day.`],
-    ['It reads.', `${held ? `${held.toLocaleString('en-CA')} publications so far, each` : 'Every publication is'} linked to its source. When one changes, the earlier version is kept.`],
+    ['It reads.', 'Every publication is linked to its source. When one changes, the earlier version is kept.'],
     ['It answers.', 'Ask in plain words, from your own software or your AI agents.'],
     ...(isPriced(pricing) ? [[`For ${pricing.price} a\u00A0call.`, 'No subscription. Pay for the answers you use.']] : []),
   ];
@@ -71,10 +81,10 @@ const EXAMPLE = {
 };
 
 /** The social card. The version makes a network drop the card it kept, since the file is cached for a year. */
-const CARD = '/og.jpg?v=2027b';
+const CARD = '/og.jpg?v=2027c';
 
 /** Describes the social card image, which is a file and the same in every state. */
-const CARD_ALT = 'Regulators move. Your software knows. DAP Bellwether, regulatory intelligence for $0.01 a call. One red line runs in from the left edge to the DAP logo.';
+const CARD_ALT = 'Regulators move. Your software should adapt. DAP Bellwether, regulatory intelligence for $0.01 a call. One red line runs in from the left edge to the DAP logo.';
 
 /**
  * The one address this service should be indexed under.
@@ -328,9 +338,9 @@ ${SETUP_STEPS.map((step) => `  <li>${esc(step)}</li>`).join('\n')}
  * @param {string} origin the request origin, so the page advertises the host
  *   it was actually reached on rather than a hardcoded one
  * @param {object} [pricing] pricingSummary() of the live settings; off when absent
- * @param {number} [held] publications on record; 0 when the record cannot be read
+ * @param {{ scene: string, detail: string } | null} [picture] renderPicture() of the record; null when it cannot be read
  */
-export function renderLanding(origin, pricing = { status: 'off' }, held = 0) {
+export function renderLanding(origin, pricing = { status: 'off' }, picture = null) {
   const mcpUrl = `${origin}/mcp`;
   const feedCount = enabledSources().length;
   const title = esc(TITLE);
@@ -380,19 +390,15 @@ ${STYLE}</style>
 </head>
 <body>
 
-<header class="wrap top"><p>Bellwether</p><a href="#add">Connect</a></header>
+<header class="wrap top"><p>Bellwether</p><nav aria-label="On this page"><a href="#tools">What it answers</a><a href="#coverage">Coverage</a><a href="#price">Price</a><a href="#add">Connect</a></nav></header>
 
 <main>
-<div class="wrap title">
-  <h1 id="page-title">${esc(HEADLINE[0])} <br>${esc(HEADLINE[1])}</h1><script>${SPLIT}</script>
-  <p>Regulatory intelligence, embedded in the tools you already use.</p>
-</div>
-
-${film(beats(pricing, held))}
+${film({ say: OPENING, title: HEADLINE, lede: lede(), links: LINKS, scene: picture ? picture.scene : '', beats: beats(pricing) })}
 
 <section class="more" aria-label="The detail"><div class="wrap">
 ${row('How it works', `<p>Bellwether goes to each regulator's own public feed several times a day. It works from the source, not from news coverage or someone else's summary.</p><p>Each publication becomes one record: the regulator, the jurisdiction, the title, the date and a link back to the original. Canada, the US, the UK and the EU all come out in the same shape, so one question can cover all four.</p><p>Some regulators limit how their words may be reused. For those, Bellwether gives the title, the date and the link, and sends you to the regulator for the text.</p><p>The coverage tool shows when each feed was last collected, so you can tell a quiet regulator from a feed that has stopped.</p>`, 'how')}
 ${row(`The ${feedCount} feeds it watches`, `${coverageMarkup()}<p class="note">This list comes from the live source registry. Coverage begins when Bellwether first collected each source. It is not a complete historical archive, and the tools say so, rather than let an absence of results look like an absence of regulation.</p>`, 'coverage')}
+${picture ? row('The record, month by month', picture.detail, 'record') : ''}
 ${row('When a regulator changes its words', `<p>Regulators revise what they have already published. A summary can be rewritten, or a title corrected, under the same link.</p><p>Bellwether compares each publication with the one it already holds. When the words differ, it records the new version and keeps the old one, with the time it saw each.</p><p>So you can answer a question that is hard to answer later: what did this say on the day we relied on it?</p><p>It records what the feed said. It does not judge whether a change matters. That call stays with your team.</p><p><strong>An example.</strong> ${esc(EXAMPLE.title)}. The headline stayed. The summary in the SEC's own feed changed overnight, and both are on record.</p>${EXAMPLE.versions.map(([day, text]) => `<div><h3>${esc(day)}</h3><p class="note">${esc(text)}</p></div>`).join('')}<p><a href="${esc(EXAMPLE.url)}">Read the release at sec.gov</a></p>`, 'change')}
 ${row('What you can ask it', `<p><strong>Compliance.</strong> Start the week with everything new from the regulators you answer to, each with its source.</p><p><strong>Legal.</strong> Check whether a release has changed since you last cited it, and read both versions.</p><p><strong>Risk and investment teams.</strong> Ask about one topic across four jurisdictions, in one question.</p><p><strong>AI agents.</strong> Call it inside a longer job, and get records with links that a person can check.</p><p>You ask in your own words. Your assistant chooses the tool, and the answer comes from the record, not from the model's memory.</p><p>It has four tools, and all four only read. Nothing you ask can change the record.</p><ul class="asks"><li><strong>search_regulatory_changes</strong><span>A topic, a regulator or a window</span></li><li><strong>recent_regulatory_changes</strong><span>What is new everywhere</span></li><li><strong>get_regulatory_change</strong><span>One record and every version</span></li><li><strong>list_coverage</strong><span>Who is watched, and how fresh</span></li></ul><p class="muted">Check list_coverage before you conclude that nothing was published. It shows what is watched and how fresh each feed is.</p>`, 'tools')}
 ${row('Price and licences', `${on ? `<p>Your agent asks. Bellwether replies with the price. The agent signs a payment from its own wallet and asks again. The answer is released once the payment settles.</p><p>There is no account to open, no subscription and no minimum. You pay for the calls you make.</p><p>An assistant with no way to pay sees the price instead of an answer. An institution can use a licence key and be billed by invoice.</p>` : ''}${priceMarkup(pricing)}`, 'price')}

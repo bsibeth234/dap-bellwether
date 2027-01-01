@@ -244,6 +244,23 @@ export async function countChanges(db) {
   return row ? row.n : 0;
 }
 
+/** For the picture on the page (picture.js): how many publications stand on each day, by jurisdiction, and the total held. */
+export async function publicationDays(db, since) {
+  // Each query inside its own promise: one that throws as it is prepared must not leave the other's failure unheard.
+  const days = async () =>
+    db
+      .prepare(
+        `SELECT substr(COALESCE(published_at, first_seen_at), 1, 10) AS day, jurisdiction,
+                CASE WHEN revision > 1 THEN 1 ELSE 0 END AS later, COUNT(*) AS n
+           FROM changes WHERE COALESCE(published_at, first_seen_at) >= ?
+          GROUP BY 1, 2, 3 ORDER BY 1`
+      )
+      .bind(since)
+      .all();
+  const [total, read] = await Promise.all([countChanges(db), days()]);
+  return { total, rows: read.results || [] };
+}
+
 export async function lastIngestRun(db) {
   return db.prepare('SELECT * FROM ingest_runs ORDER BY started_at DESC LIMIT 1').first();
 }
