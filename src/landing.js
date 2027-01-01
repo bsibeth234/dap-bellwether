@@ -7,15 +7,14 @@
  * claiming coverage the connector does not have, which is the one thing the
  * whole service is built not to do.
  *
- * DAP's 2026 brand and its one-screen design language, as on dap.solutions
- * (brand/one-screen.md in dap-solutions-site). The first screen says four
- * things over one photograph: the name, one headline, one line on what the
- * visitor gets, and one action. Everything else sits below in short sections
- * on the light Reading Room ground. Raleway Light for display, Archivo for
- * text, JetBrains Mono for labels and the URL. One red line per view: the
- * photograph's on the first screen, the connector block's below it.
+ * DAP's 2027 brand (brand/kit-2027 in dap-solutions-site; Brendan Sibeth, 31 December 2026: "a much nicer, descriptive
+ * thing and like visualization"; 1 January 2027: "simpler. only main facts on what it does", "slightly cinematic"): white,
+ * one typeface, a few words that fade in (story.js), and everything else in lines that open. The logo carries the page's
+ * only red.
  */
 
+import { STYLE } from './landing-style.js';
+import { SCRIPT, film, row, words } from './story.js';
 import { SOURCES, JURISDICTIONS, enabledSources } from './sources.js';
 
 /** What the service is, in one line, for the title and both card previews.
@@ -36,29 +35,46 @@ function describe(pricing) {
 
 const TITLE = 'DAP Bellwether, a regulatory change feed';
 
-/** The product's own line, as on dap.solutions. The count comes from the
- *  registry, so the headline cannot claim a jurisdiction that is not watched. */
 const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-function headline() {
-  const count = new Set(enabledSources().map((s) => s.jurisdiction)).size;
-  const word = COUNT_WORDS[count] || String(count);
-  return `Regulator updates from ${word} jurisdiction${count === 1 ? '' : 's'}, in one feed.`;
+const HEADLINE = ['Regulators move.', 'Your software knows.'];
+const SHORT = { CA: 'Canada', US: 'the US', UK: 'the UK', EU: 'the EU' };
+
+/**
+ * The film's thoughts, one fact each. The regulators come from the registry, so the page cannot claim one that is not
+ * watched, and the count from the record: with none to read, no number is said.
+ */
+function beats(pricing, held) {
+  const active = enabledSources();
+  const many = new Set(active.map((s) => s.regulator)).size;
+  const count = COUNT_WORDS[many] || String(many);
+  const places = Object.keys(SHORT).filter((j) => active.some((s) => s.jurisdiction === j)).map((j) => SHORT[j]);
+  const where = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places.at(-1)}` : places.join('');
+  return [
+    ['It senses.', `${count[0].toUpperCase()}${count.slice(1)} regulators in ${where}, checked several times a day.`],
+    ['It reads.', `${held ? `${held.toLocaleString('en-CA')} publications so far, each` : 'Every publication is'} linked to its source. When one changes, the earlier version is kept.`],
+    ['It answers.', 'Ask in plain words, from your own software or your AI agents.'],
+    ...(isPriced(pricing) ? [[`For ${pricing.price} a\u00A0call.`, 'No subscription. Pay for the answers you use.']] : []),
+  ];
 }
 
-/** The photograph, shared with the Bellwether page on dap.solutions. */
-const PHOTO = {
-  base: '/media/bellwether',
-  widths: [960, 1440, 1920],
-  width: 1920,
-  height: 1080,
-  alt: 'Four slender concrete towers far apart in still water at dusk, each lit at the top, joined by a thin vermilion line on the water.',
+/**
+ * One change, as Bellwether recorded it: the summary in the SEC's own feed for release 2026-90, at two collection runs.
+ * Read from change_revisions on 31 December 2026. A US government work. Fixed, because it is a dated example.
+ */
+const EXAMPLE = {
+  title: 'SEC Issues “Innovation Exemption” to Facilitate the Trading of Tokenized NMS Stock and Request for Comment',
+  url: 'https://www.sec.gov/newsroom/press-releases/2026-90-sec-issues-innovation-exemption-facilitate-trading-tokenized-nms-stock-request-comment',
+  versions: [
+    ['17 September 2026', 'The Securities and Exchange Commission today issued an order granting temporary, conditional exemptive relief to Tokenized Securities Venues each a “TSV” from the definition of “exchange” in the Securities Exchange Act of 1934 (Exchange Act) to trade…'],
+    ['18 September 2026', 'The SEC is taking a significant step forward, within its statutory authority, to bring America’s capital markets into the digital age by facilitating onchain trading of certain tokenized stocks.'],
+  ],
 };
 
 /** The social card. The version makes a network drop the card it kept, since the file is cached for a year. */
-const CARD = '/og.jpg?v=2027';
+const CARD = '/og.jpg?v=2027b';
 
 /** Describes the social card image, which is a file and the same in every state. */
-const CARD_ALT = `DAP Bellwether. Regulator updates from four jurisdictions, in one feed. ${TAGLINE} Four concrete towers in still water at dusk, joined by a thin vermilion line. bellwether.dap.solutions`;
+const CARD_ALT = 'Regulators move. Your software knows. DAP Bellwether, regulatory intelligence for $0.01 a call. One red line runs in from the left edge to the DAP logo.';
 
 /**
  * The one address this service should be indexed under.
@@ -197,10 +213,9 @@ function priceMarkup(pricing) {
   if (!isPriced(pricing)) {
     return `<p>The paid tier is off, so no tool and no call asks for payment, including the JSON API.</p>\n${licence}`;
   }
-  return `<p>Every call to the three data tools costs ${esc(pricing.price)} in USDC on ${esc(pricing.networkLabel)}, from the first call, paid with x402 through <a href="${AGENT_PAYMENTS_URL}">DAP Agent Payments</a>. A call that fails is never charged.</p>
-<p>list_coverage is not priced: it says what is monitored and how fresh each source is.</p>
-<p>Agents that call HTTP rather than MCP can use the JSON API at /api, at the same price. It is described at <a href="/openapi.json">/openapi.json</a>, and in plain text, with the terms and prices, at <a href="/llms.txt">/llms.txt</a>.</p>
-${licence}`;
+  return `<p>Every call to the three data tools costs ${esc(pricing.price)} in USDC on ${esc(pricing.networkLabel)}, from the first call, paid with x402 through <a href="${AGENT_PAYMENTS_URL}">DAP Agent Payments</a>. A call that fails is never charged. list_coverage is not priced.</p>
+${licence}
+<p>Agents that call HTTP rather than MCP can use the JSON API at /api, at the same price. It is described at <a href="/openapi.json">/openapi.json</a>, and in plain text, with the terms and prices, at <a href="/llms.txt">/llms.txt</a>.</p>`;
 }
 
 function privacyMarkup() {
@@ -213,26 +228,16 @@ function privacyMarkup() {
   return `<p>${esc(PRIVACY.intro)}</p>\n<dl>\n${rows}\n</dl>`;
 }
 
-/** The brand faces, self hosted: the page makes no third party font request. */
-const FONT_FACES = `@font-face{font-family:"Raleway";src:url("/fonts/Raleway-300.woff2") format("woff2");font-weight:300;font-style:normal;font-display:swap}
-@font-face{font-family:"Archivo";src:url("/fonts/Archivo-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Archivo";src:url("/fonts/Archivo-600.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
-@font-face{font-family:"JetBrains Mono";src:url("/fonts/JBMono-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}`;
+/** The brand face, Inter, self hosted: the page makes no third party font request. */
+const FONT_FACES = `@font-face{font-family:"Inter";src:url("/fonts/2027/Inter-Regular.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Inter";src:url("/fonts/2027/Inter-Medium.woff2") format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Inter Display";src:url("/fonts/2027/InterDisplay-Medium.woff2") format("woff2");font-weight:500;font-display:swap}`;
 
-/** DAP 2026 colour tokens (dap.solutions/assets/tokens.css). */
-const TOKENS = `:root{
-  --carbon:#111517; --graphite:#23262A; --warm-white:#F8F9FA; --vermilion:#D8412F;
-  --bg:#F8F9FA; --surface:#FFFFFF; --ink:#111517; --ink-muted:#5B6168; --hairline:#E1E4E8; --rule:#8A9097;
-  --scrim:rgba(17,21,23,.34); --scrim-tall:rgba(17,21,23,.44);
-  --photo-ink-72:rgba(248,249,250,.72); --photo-ink-80:rgba(248,249,250,.80); --photo-ink-88:rgba(248,249,250,.88);
-  --display:"Raleway","Archivo",system-ui,sans-serif;
-  --sans:"Archivo",system-ui,sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-}`;
+/** DAP 2027 colours (the kit's guidelines). Red is the line's alone: never a fill, never words. */
+const TOKENS = `:root{--white:#FFFFFF;--ink:#181819;--muted:#626165;--hairline:#D9D8D9;--red:#D8412F;--sans:"Inter",Arial,sans-serif;--display:"Inter Display","Inter",Arial,sans-serif;--ease:cubic-bezier(.16,1,.3,1)}`;
 
-/** The DAP lockup of the 2027 brand for a dark ground, linking home. A supplied kit file, never redrawn. Its own folder,
- *  because an asset is cached for a year at its address: the 2026 file stays at its old one for a page already open. */
-const LOGO = '<a class="logo" href="https://dap.solutions"><img src="/brand/2027/dap-logo-horizontal-carbon.svg" width="200" height="35" alt="DAP, Dartmouth Advisory Partners"></a>';
+/** The DAP lockup for a white ground, linking home. A supplied kit file, never redrawn. */
+const LOGO = '<a class="logo" href="https://dap.solutions"><img src="/brand/2027/dap-logo-horizontal-light.svg" width="200" height="35" alt="DAP, Dartmouth Advisory Partners"></a>';
 
 /**
  * The page a person gets when they paste the connector URL into a browser
@@ -247,7 +252,7 @@ const LOGO = '<a class="logo" href="https://dap.solutions"><img src="/brand/2027
  * dead end page, and coupling it to the main sheet would mean every future
  * landing page change has to be re-checked here. It shares only the fonts and
  * colour tokens, which are the brand, not the layout. The DAP lockup carries
- * this view's one red line, so nothing else here is vermilion.
+ * this view's one red line, so nothing else here is red.
  *
  * @param {string} origin the request origin, so the URL shown is the one the
  *   visitor actually reached and will actually work
@@ -268,7 +273,7 @@ export function renderConnectorNotice(origin) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DAP Bellwether, connector endpoint</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#111517">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
 <style>
@@ -276,27 +281,28 @@ ${FONT_FACES}
 ${TOKENS}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--carbon);color:var(--warm-white);font-family:var(--sans);font-size:16px;line-height:26px}
-a{color:inherit}
+body{margin:0;background:var(--white);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.5}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+a:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .wrap{max-width:46rem;margin:0 auto;padding:40px 24px 64px}
 .logo{display:inline-block}
 .logo img{display:block;width:200px;height:auto}
-.meta{font-family:var(--mono);font-size:12px;line-height:16px;letter-spacing:.12em;text-transform:uppercase;color:var(--photo-ink-72);margin:64px 0 0}
-h1{font-family:var(--display);font-weight:300;font-size:clamp(34px,5vw,48px);line-height:1.12;letter-spacing:-.01em;margin:20px 0 0}
-.lede{margin:20px 0 0;max-width:34rem;color:var(--photo-ink-88);font-size:18px;line-height:28px}
-.connector{margin:40px 0 0;background:var(--graphite);border-top:1px solid rgba(248,249,250,.18);padding:20px 24px}
-.connector .meta{margin:0 0 8px}
-.url{font-family:var(--mono);font-size:16px;word-break:break-all;margin:0;user-select:all}
+.meta{color:var(--muted);margin:72px 0 0}
+h1{font-family:var(--display);font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.06;letter-spacing:-.036em;margin:12px 0 0;text-wrap:balance}
+.lede{margin:20px 0 0;max-width:34rem;color:var(--muted)}
+.connector{margin:40px 0 0;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);padding:20px 0}
+.connector .meta{margin:0 0 4px}
+.url{font-weight:500;font-size:20px;word-break:break-all;margin:0;user-select:all}
 ol{margin:28px 0 0;padding-left:1.2rem;max-width:34rem}
-li{margin:0 0 8px;color:var(--photo-ink-88)}
-.note{margin:20px 0 0;max-width:34rem;color:var(--photo-ink-72)}
-footer{margin-top:56px;padding-top:20px;border-top:1px solid rgba(248,249,250,.18);color:var(--photo-ink-72);font-size:14px}
+li{margin:0 0 8px}
+.note{margin:20px 0 0;max-width:34rem;color:var(--muted)}
+footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--hairline);color:var(--muted)}
 </style>
 </head>
 <body>
 <div class="wrap">
 ${LOGO}
-<p class="meta">DAP Bellwether / Connector endpoint</p>
+<p class="meta">DAP Bellwether</p>
 <h1>This is a connector endpoint, not a web page</h1>
 <p class="lede">Paste this address into Claude as a custom connector. Nothing is broken: there is simply nothing here for a browser to show.</p>
 
@@ -322,17 +328,15 @@ ${SETUP_STEPS.map((step) => `  <li>${esc(step)}</li>`).join('\n')}
  * @param {string} origin the request origin, so the page advertises the host
  *   it was actually reached on rather than a hardcoded one
  * @param {object} [pricing] pricingSummary() of the live settings; off when absent
+ * @param {number} [held] publications on record; 0 when the record cannot be read
  */
-export function renderLanding(origin, pricing = { status: 'off' }) {
+export function renderLanding(origin, pricing = { status: 'off' }, held = 0) {
   const mcpUrl = `${origin}/mcp`;
   const feedCount = enabledSources().length;
-  const jurisdictionCount = new Set(enabledSources().map((s) => s.jurisdiction)).size;
   const title = esc(TITLE);
   const description = esc(describe(pricing));
   const on = isPriced(pricing);
-  const line = on ? TAGLINE : 'No account, no key.';
   const priced = on ? ' The three data tools are priced from the first call: a client that cannot pay with x402 gets the price, not an answer.' : '';
-  const srcset = PHOTO.widths.map((w) => `${PHOTO.base}-${w}.webp ${w}w`).join(', ');
 
   return `<!doctype html>
 <html lang="en-CA">
@@ -341,7 +345,7 @@ export function renderLanding(origin, pricing = { status: 'off' }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <meta name="description" content="${description}">
-<meta name="theme-color" content="#111517">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="canonical" href="${esc(CANONICAL_URL)}">
 
 <meta property="og:type" content="website">
@@ -367,175 +371,44 @@ export function renderLanding(origin, pricing = { status: 'off' }) {
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/favicon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
-<link rel="preload" as="image" href="${PHOTO.base}-1440.webp" imagesrcset="${srcset}" imagesizes="100vw">
+<link rel="preload" as="font" type="font/woff2" href="/fonts/2027/InterDisplay-Medium.woff2" crossorigin>
 
 <style>
 ${FONT_FACES}
 ${TOKENS}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:26px}
-img{max-width:100%}
-a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
-.wrap{width:100%;max-width:1440px;margin:0 auto;padding-left:80px;padding-right:80px}
-.meta{font-family:var(--mono);font-size:12px;line-height:16px;letter-spacing:.12em;text-transform:uppercase;font-weight:400}
-.disp{font-family:var(--display);font-weight:300;letter-spacing:-.01em}
-.btn{display:inline-flex;align-items:flex-end;gap:14px;min-height:44px;padding:0 0 8px;border-bottom:1px solid currentColor;text-decoration:none;font-family:var(--sans);font-weight:600;font-size:12px;line-height:16px;letter-spacing:.18em;text-transform:uppercase;transition:opacity .3s ease}
-.btn:hover{opacity:.7}
-.btn:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
-
-/* The first screen. */
-.one{position:relative;overflow:hidden;height:100vh;height:100svh;min-height:600px;max-height:1200px;background:var(--carbon);color:var(--warm-white)}
-.one-img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:50% 50%}
-.one-scrim{position:absolute;inset:0;background:var(--scrim);pointer-events:none}
-.one-inner{position:relative;height:100%;display:flex;flex-direction:column;padding-top:32px;padding-bottom:clamp(24px,4vh,44px)}
-.logo{display:inline-block;align-self:flex-start}
-.logo img{display:block;width:200px;height:auto}
-.one-copy{max-width:700px;margin:auto 0}
-.one-name{margin:0;color:var(--photo-ink-80)}
-.one-title{margin:22px 0 0;font-size:clamp(42px,min(4.8vw,8.6vh),78px);line-height:1.04;color:var(--warm-white)}
-.one-line{margin:22px 0 0;max-width:32ch;font-size:clamp(19px,min(1.7vw,3vh),26px);line-height:1.4;color:var(--photo-ink-88)}
-.one-cta{margin-top:clamp(28px,4.5vh,44px);color:var(--warm-white)}
-
-/* Below the screen: short sections on the Reading Room ground. */
-.section{padding:72px 0;border-top:1px solid var(--hairline)}
-.section:first-child{border-top:0}
-.grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:24px 64px}
-.section .meta{margin:0;color:var(--ink-muted)}
-h2{margin:14px 0 0;font-family:var(--display);font-weight:300;font-size:clamp(30px,3.2vw,44px);line-height:1.15;letter-spacing:-.01em}
-.body p{margin:0 0 16px;max-width:38rem}
-.body p:last-child{margin-bottom:0}
-.muted{color:var(--ink-muted)}
-
-/* The one active mark below the screen: the address a visitor came for. */
-.connector{background:var(--surface);border:1px solid var(--hairline);border-left:2px solid var(--vermilion);padding:20px 24px;margin:0 0 24px}
-.connector .meta{margin:0 0 8px;color:var(--ink-muted)}
-.url{font-family:var(--mono);font-size:16px;line-height:24px;word-break:break-all;margin:0;user-select:all}
-ol.steps{margin:0 0 16px;padding:0;list-style:none;counter-reset:step;max-width:38rem}
-ol.steps li{counter-increment:step;display:grid;grid-template-columns:32px 1fr;padding:12px 0;border-top:1px solid var(--hairline)}
-ol.steps li::before{content:counter(step,decimal-leading-zero);font-family:var(--mono);font-size:12px;color:var(--ink-muted);padding-top:1px}
-
-.tools{width:100%;border-collapse:collapse;max-width:38rem;margin:0 0 16px}
-.tools td{border-top:1px solid var(--hairline);padding:12px 16px 12px 0;vertical-align:top}
-.tools td:first-child{font-family:var(--mono);font-size:13px;white-space:nowrap;width:1%;padding-right:24px}
-
-.jurs{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:24px 32px;margin:0 0 16px}
-.jur h3{margin:0 0 8px;font-family:var(--mono);font-weight:400;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted)}
-ul.feeds{list-style:none;margin:0;padding:0}
-ul.feeds li{padding:8px 0;border-top:1px solid var(--hairline);font-size:15px;line-height:22px}
-.reg{font-weight:600}
-.feed{color:var(--ink-muted)}
-.note{font-size:14px;line-height:22px;color:var(--ink-muted)}
-
-dl{margin:16px 0 0;max-width:46rem}
-dt{font-weight:600;margin:0;padding-top:14px;border-top:1px solid var(--hairline)}
-dd{margin:4px 0 14px;color:var(--ink-muted);font-size:15px;line-height:24px}
-
-footer{background:var(--carbon);color:var(--photo-ink-72);padding:40px 0 48px;font-size:14px;line-height:22px}
-footer p{margin:0 0 6px;max-width:46rem}
-.disclaimer{color:var(--warm-white)}
-
-@media (max-width:1100px){.wrap{padding-left:32px;padding-right:32px}.grid{grid-template-columns:1fr}}
-@media (max-width:640px),(orientation:portrait){
-  .one-scrim{background:var(--scrim-tall)}
-  .one-copy{margin:auto 0 32px}
-  .one-img{object-position:74% 50%}
-}
-@media (max-width:640px){
-  .wrap{padding-left:16px;padding-right:16px}
-  .one-title{font-size:40px}
-  .logo img{width:180px}
-  .section{padding:48px 0}
-  .tools td:first-child{white-space:normal;word-break:break-all}
-}
-</style>
+${STYLE}</style>
 </head>
 <body>
 
-<section class="one" aria-labelledby="page-title">
-  <img class="one-img" src="${PHOTO.base}-1440.webp" srcset="${srcset}" sizes="100vw" width="${PHOTO.width}" height="${PHOTO.height}" alt="${esc(PHOTO.alt)}" fetchpriority="high" decoding="async">
-  <div class="one-scrim" aria-hidden="true"></div>
-  <div class="wrap one-inner">
-    ${LOGO}
-    <div class="one-copy">
-      <p class="meta one-name">DAP Bellwether</p>
-      <h1 id="page-title" class="disp one-title">${esc(headline())}</h1>
-      <p class="one-line">${esc(line)}</p>
-      <a class="btn one-cta" href="#add">Add it to Claude <span aria-hidden="true">↓</span></a>
-    </div>
-  </div>
-</section>
+<header class="wrap top"><p>Bellwether</p><a href="#add">Connect</a></header>
 
 <main>
-<section class="section" id="add" aria-labelledby="add-title"><div class="wrap grid">
-  <div><p class="meta">01 / Connect</p><h2 id="add-title">Add it to Claude</h2></div>
-  <div class="body">
-    <div class="connector">
-      <p class="meta">Connector URL</p>
-      <p class="url">${esc(mcpUrl)}</p>
-    </div>
-    <ol class="steps">
-${SETUP_STEPS.map((step) => `      <li>${esc(step)}</li>`).join('\n')}
-    </ol>
-    <p class="muted">Nothing to sign in to. Adding a connector does not switch it on by itself, so the last step matters. Some Claude plans allow only one custom connector. On Team and Enterprise plans, an owner adds it for the organization first.${priced}</p>
-  </div>
-</div></section>
+<div class="wrap title">
+  <h1 id="page-title">${words(HEADLINE[0])} <br>${words(HEADLINE[1], 3)}</h1>
+  <p>Regulatory intelligence, embedded in the tools you already use.</p>
+</div>
 
-<section class="section" id="price" aria-labelledby="price-title"><div class="wrap grid">
-  <div><p class="meta">02 / People and agents</p><h2 id="price-title">Price</h2></div>
-  <div class="body">
-${priceMarkup(pricing)}
-    <p class="muted">Agents connect to the same URL over streamable HTTP. It is listed in the official MCP Registry as solutions.dap/bellwether.</p>
-  </div>
-</div></section>
+${film(beats(pricing, held))}
 
-<section class="section" id="tools" aria-labelledby="tools-title"><div class="wrap grid">
-  <div><p class="meta">03 / What it answers</p><h2 id="tools-title">Tools</h2></div>
-  <div class="body">
-    <table class="tools">
-      <tbody>
-        <tr><td>search_regulatory_changes</td><td>What a regulator has published on a topic, or in a window</td></tr>
-        <tr><td>recent_regulatory_changes</td><td>What is new across all regulators</td></tr>
-        <tr><td>get_regulatory_change</td><td>A full record, plus every revision observed since first collection</td></tr>
-        <tr><td>list_coverage</td><td>What is monitored, and how fresh each source is</td></tr>
-      </tbody>
-    </table>
-    <p class="muted">All four are read-only. There is no write surface.</p>
-  </div>
-</div></section>
-
-<section class="section" id="coverage" aria-labelledby="coverage-title"><div class="wrap grid">
-  <div><p class="meta">04 / ${feedCount} feeds, ${jurisdictionCount} jurisdictions</p><h2 id="coverage-title">Coverage</h2></div>
-  <div class="body">
-    <p>This list comes from the live source registry, so it is what the connector actually collects.</p>
-${coverageMarkup()}
-    <p class="note">Coverage begins when Bellwether first collected each source. It is not a complete historical archive, and the tools say so rather than let an absence of results look like an absence of regulation.</p>
-  </div>
-</div></section>
-
-<section class="section" id="about" aria-labelledby="about-title"><div class="wrap grid">
-  <div><p class="meta">05 / About</p><h2 id="about-title">What it is</h2></div>
-  <div class="body">
-    <p>Bellwether collects what financial regulators publish, normalizes it into one record shape and serves it to any MCP client. It keeps prior versions, so it can show that a document was amended after publication, and what changed.</p>
-    <p>It went from a question to a deployed public service in under forty minutes, built by one person who does not write code, working with Claude. <a href="https://github.com/bsibeth234/dap-bellwether">The source is public under the MIT licence.</a></p>
-    <p>Dartmouth Advisory Partners builds systems like this for compliance, risk and investment teams. Results as a service, not software as a service. Work that is quoted in quarters elsewhere gets delivered here in weeks, and often in days. <a href="mailto:bsibeth@dap.solutions">bsibeth@dap.solutions</a></p>
-  </div>
-</div></section>
-
-<section class="section" id="privacy" aria-labelledby="privacy-title"><div class="wrap grid">
-  <div><p class="meta">06 / Privacy</p><h2 id="privacy-title">Privacy</h2></div>
-  <div class="body">
-${privacyMarkup()}
-  </div>
+<section class="more" aria-label="The detail"><div class="wrap">
+${row('How it works', `<p>Bellwether goes to each regulator's own public feed several times a day. It works from the source, not from news coverage or someone else's summary.</p><p>Each publication becomes one record: the regulator, the jurisdiction, the title, the date and a link back to the original. Canada, the US, the UK and the EU all come out in the same shape, so one question can cover all four.</p><p>Some regulators limit how their words may be reused. For those, Bellwether gives the title, the date and the link, and sends you to the regulator for the text.</p><p>The coverage tool shows when each feed was last collected, so you can tell a quiet regulator from a feed that has stopped.</p>`, 'how')}
+${row(`The ${feedCount} feeds it watches`, `${coverageMarkup()}<p class="note">This list comes from the live source registry. Coverage begins when Bellwether first collected each source. It is not a complete historical archive, and the tools say so, rather than let an absence of results look like an absence of regulation.</p>`, 'coverage')}
+${row('When a regulator changes its words', `<p>Regulators revise what they have already published. A summary can be rewritten, or a title corrected, under the same link.</p><p>Bellwether compares each publication with the one it already holds. When the words differ, it records the new version and keeps the old one, with the time it saw each.</p><p>So you can answer a question that is hard to answer later: what did this say on the day we relied on it?</p><p>It records what the feed said. It does not judge whether a change matters. That call stays with your team.</p><p><strong>An example.</strong> ${esc(EXAMPLE.title)}. The headline stayed. The summary in the SEC's own feed changed overnight, and both are on record.</p>${EXAMPLE.versions.map(([day, text]) => `<div><h3>${esc(day)}</h3><p class="note">${esc(text)}</p></div>`).join('')}<p><a href="${esc(EXAMPLE.url)}">Read the release at sec.gov</a></p>`, 'change')}
+${row('What you can ask it', `<p><strong>Compliance.</strong> Start the week with everything new from the regulators you answer to, each with its source.</p><p><strong>Legal.</strong> Check whether a release has changed since you last cited it, and read both versions.</p><p><strong>Risk and investment teams.</strong> Ask about one topic across four jurisdictions, in one question.</p><p><strong>AI agents.</strong> Call it inside a longer job, and get records with links that a person can check.</p><p>You ask in your own words. Your assistant chooses the tool, and the answer comes from the record, not from the model's memory.</p><p>It has four tools, and all four only read. Nothing you ask can change the record.</p><ul class="asks"><li><strong>search_regulatory_changes</strong><span>A topic, a regulator or a window</span></li><li><strong>recent_regulatory_changes</strong><span>What is new everywhere</span></li><li><strong>get_regulatory_change</strong><span>One record and every version</span></li><li><strong>list_coverage</strong><span>Who is watched, and how fresh</span></li></ul><p class="muted">Check list_coverage before you conclude that nothing was published. It shows what is watched and how fresh each feed is.</p>`, 'tools')}
+${row('Price and licences', `${on ? `<p>Your agent asks. Bellwether replies with the price. The agent signs a payment from its own wallet and asks again. The answer is released once the payment settles.</p><p>There is no account to open, no subscription and no minimum. You pay for the calls you make.</p><p>An assistant with no way to pay sees the price instead of an answer. An institution can use a licence key and be billed by invoice.</p>` : ''}${priceMarkup(pricing)}`, 'price')}
+${row('Connect it', `<div class="connect"><p class="url">${esc(mcpUrl)}</p><button type="button" class="copy" hidden>Copy</button></div><p>Point any MCP client at this address. To add it to Claude:</p><ol class="steps">${SETUP_STEPS.map((step) => `<li>${esc(step)}</li>`).join('')}</ol><p class="muted">Nothing to sign in to. Adding a connector does not switch it on by itself, so the last step matters. Some Claude plans allow only one custom connector. On Team and Enterprise plans, an owner adds it for the organization first.${priced}</p><p class="muted">Agents connect over streamable HTTP. It is listed in the official MCP Registry as solutions.dap/bellwether.</p>`, 'add')}
+${row('Who built it', `<p>Dartmouth Advisory Partners builds systems like this for compliance, risk and investment teams. Results as a service, not software as a service. Work that is quoted in quarters elsewhere gets delivered here in weeks, and often in days.</p>
+    <p>Bellwether went from a question to a deployed public service in under forty minutes. <a href="https://github.com/bsibeth234/dap-bellwether">The source is public under the MIT licence.</a></p>`, 'about')}
+${row('Privacy', privacyMarkup(), 'privacy')}
 </div></section>
 </main>
 
-<footer><div class="wrap">
-  <p class="disclaimer">This is a public information service. It is not legal or compliance advice.</p>
-  <p>Built and maintained by <a href="https://dap.solutions">Dartmouth Advisory Partners</a>, Toronto. Source released under the MIT licence.</p>
-</div></footer>
-
+<footer>
+  <div class="wrap end"><span class="tail" aria-hidden="true"></span><a class="mark" href="https://dap.solutions"><img src="/brand/2027/dap-mark-light.svg" width="186" height="72" alt="DAP, Dartmouth Advisory Partners"></a></div>
+  <div class="wrap small"><p>This is a public information service. It is not legal or compliance advice.</p><p>Dartmouth Advisory Partners, Toronto</p></div>
+</footer>
+<span class="line" aria-hidden="true"></span>
+<script>${SCRIPT}</script>
 </body>
 </html>
 `;

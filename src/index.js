@@ -224,7 +224,14 @@ export default {
 
       // The origin is taken from the request so the page advertises whichever
       // hostname the visitor arrived on, custom domain or workers.dev.
-      return new Response(renderLanding(url.origin, pricingSummary(pricingFor(env))), { headers });
+      // The count comes from the record. A page with no database to read, or one that fails, says no number.
+      let held = 0;
+      try {
+        if (env.DB) held = await countChanges(env.DB);
+      } catch (err) {
+        console.error(`Bellwether count failed: ${err && err.message ? err.message : String(err)}`);
+      }
+      return new Response(renderLanding(url.origin, pricingSummary(pricingFor(env)), held), { headers });
     }
 
     return new Response('Not found', { status: 404 });

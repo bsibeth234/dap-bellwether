@@ -204,9 +204,9 @@ test('with the paid tier off, the instructions, /health and the page name no pri
   assert.deepEqual(health.payments, { status: 'off' });
 
   const page = await (await worker.fetch(new Request('https://bellwether.dap.solutions/'), env, {})).text();
-  assert.match(page, /<h2 id="price-title">Price<\/h2>[\s\S]*?<p>The paid tier is off, so no tool and no call asks for payment, including the JSON API\.<\/p>/);
+  assert.match(page, /<details class="row" id="price">[\s\S]*?<p>The paid tier is off, so no tool and no call asks for payment, including the JSON API\.<\/p>/);
   assert.doesNotMatch(page, /costs \$0\.01/);
-  assert.doesNotMatch(page, /<p class="one-line">[^<]*Agents pay per call/, 'no price claim while the tier is off');
+  assert.doesNotMatch(page, /Agents pay per call|No subscription\. Pay for/, 'no price claim while the tier is off');
 });
 
 test('a usage count that fails never touches the answer', async () => {
@@ -504,7 +504,7 @@ test('/health and the page state the price while the tier is on, and nothing sec
   assert.match(page, /Every call to the three data tools costs \$0\.01 in USDC on Base Sepolia, from the first call/);
   assert.match(page, /a client that cannot pay with x402 gets the price, not an answer/);
   assert.match(page, /<title>DAP Bellwether, a regulatory change feed<\/title>/);
-  assert.match(page, /<p class="one-line">Agents pay per call\. Institutions take a licence\.<\/p>/);
+  assert.match(page, /<p>No subscription\. Pay for the answers you use\.<\/p>/);
   assert.ok(page.includes('<a href="https://dap.solutions/solutions/systems/agent-payments/">DAP Agent Payments</a>'));
   assert.ok(!page.includes(PAY_TO));
 });
